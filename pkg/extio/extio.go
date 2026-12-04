@@ -143,19 +143,10 @@ func (eio *Extio) DetectPath(path string) (success bool) {
 		}
 	}()
 
-	fname := strings.ToLower(filepath.Base(path))
-
-	// looks like RouteViews / RIPE RIS MRT dumps?
-	switch {
-	case strings.HasPrefix(fname, "updates.2") || fname == "latest-update.gz":
-		eio.opt_mrt = true
-		return true
-	case strings.HasPrefix(fname, "rib.2") || strings.HasPrefix(fname, "bview.2") || fname == "latest-bview.gz":
-		eio.opt_mrt = true
-		return true
-	}
+	base := strings.ToLower(filepath.Base(path))
 
 	// drop compression suffixes
+	fname := base
 	switch ext := filepath.Ext(fname); ext {
 	case ".gz", ".zstd", ".zst", ".bz2":
 		fname = strings.TrimSuffix(fname, ext)
@@ -180,6 +171,16 @@ func (eio *Extio) DetectPath(path string) (success bool) {
 		return true
 	case ".raw", ".bin", ".bgp":
 		eio.opt_raw = true
+		return true
+	}
+
+	// looks like RouteViews / RIPE RIS MRT dumps? NB: after extensions, eg. for updates.20260101.0000.json
+	switch {
+	case strings.HasPrefix(base, "updates.2") || base == "latest-update.gz":
+		eio.opt_mrt = true
+		return true
+	case strings.HasPrefix(base, "rib.2") || strings.HasPrefix(base, "bview.2") || base == "latest-bview.gz":
+		eio.opt_mrt = true
 		return true
 	}
 

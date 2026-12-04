@@ -37,7 +37,7 @@ func TestReadTypes(t *testing.T) {
 			t.Fatal(err)
 		}
 		var types []string
-		for _, l := range strings.Split(strings.TrimSpace(string(buf)), "\n") {
+		for l := range strings.SplitSeq(strings.TrimSpace(string(buf)), "\n") {
 			if f := strings.Split(l, `"`); len(f) > 5 {
 				types = append(types, f[5])
 			}

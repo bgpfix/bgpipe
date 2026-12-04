@@ -84,3 +84,25 @@ func TestWriteStream(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// file extensions win over the RouteViews / RIPE RIS archive names
+func TestDetectPath(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		mrt  bool
+	}{
+		{"updates.20260101.0000.bz2", true},
+		{"/x/rib.20260101.0000.bz2", true},
+		{"bview.20260101.0000.gz", true},
+		{"latest-update.gz", true},
+		{"dump.mrt.zst", true},
+		{"updates.20260101.0000.json", false},
+		{"updates.20260101.0000.gz.json.gz", false},
+		{"rib.20260101.0000.jsonl", false},
+	} {
+		eio := &Extio{}
+		if !eio.DetectPath(tc.path) || eio.opt_mrt != tc.mrt {
+			t.Errorf("%s: detected=%v mrt=%v, want mrt=%v", tc.path, eio.Detected, eio.opt_mrt, tc.mrt)
+		}
+	}
+}
