@@ -30,8 +30,8 @@ types and metadata apply. As in `read`, only UPDATE messages are passed by
 default; use `--type all` to also get the OPEN, KEEPALIVE, and NOTIFY messages
 recorded in update dumps (eg. to study session resets; RIPE RIS records them,
 RouteViews update dumps hold UPDATEs only). A file that cannot be
-downloaded, or ends early, is skipped with a warning, so a long stream does not
-stop on one bad file.
+downloaded is skipped, and one that ends early is read up to that point, both
+with a warning, so a long stream does not stop on one bad file.
 
 ### Updates and RIB dumps
 
