@@ -42,6 +42,13 @@ one, eg. still being written, garbles the start of the next one and stops the
 stage with an error), and local files are checked for existence before
 anything is read.
 
+In a pipeline with a live BGP session (a [connect](connect.md) or
+[listen](listen.md) stage), once the session is established, the stage
+injects only UPDATE messages. The OPEN, NOTIFY, and KEEPALIVE messages
+recorded in a file belong to other sessions, and the peer would close this
+one on the first of them. Use `--type` to select message types explicitly
+and turn this off.
+
 ## Options
 
 | Option | Type | Default | Description |

@@ -108,7 +108,7 @@ See [connect's transparent mode](stages/connect.md#transparent-mode) for how the
 
 Stages: [speaker](stages/speaker.md), [read](stages/read.md), [listen](stages/listen.md)
 
-Listen for new connections on TCP port 179. Configure an active BGP speaker for `AS65055` that streams a given MRT file when the BGP session is established. This example demonstrates how to replay historical BGP data in a live BGP session, which can be useful for testing and analysis.
+Listen for new connections on TCP port 179. Configure an active BGP speaker for `AS65055` that streams a given MRT file when the BGP session is established. This example demonstrates how to replay historical BGP data in a live BGP session, which can be useful for testing and analysis. Once the session is established, `read` sends only the UPDATEs from the file: the OPEN, NOTIFY, and KEEPALIVE messages recorded in a collector dump belong to other sessions, and would make the router close this one.
 
 ```bash
 bgpipe \
@@ -222,7 +222,7 @@ bgpipe \
 
 Stages: [listen](stages/listen.md), [rov](stages/rov.md), [connect](stages/connect.md)
 
-Add RPKI validation to a BGP proxy between two routers: one dials into bgpipe's `listen` stage, and bgpipe forwards the now-validated session onward to `5.6.7.8` via `connect`. Invalid prefixes are automatically moved to the withdrawn list (following [RFC 7606](https://datatracker.ietf.org/doc/html/rfc7606)), preventing propagation of unauthorized route announcements. RPKI uses cryptographic signatures to verify that an AS is authorized to originate a prefix - this protects against both malicious hijacks and configuration errors. By default, the RPKI data comes over HTTPS from Cloudflare's public [rpki-client](https://www.rpki-client.org/) export; point the global `--rpki` option at your own validator (RTR, `tls://`, a URL, or a local file) for production. `--peer` makes sure only the expected router can connect.
+Add RPKI validation to a BGP proxy between two routers: one dials into bgpipe's `listen` stage, and bgpipe forwards the now-validated session onward to `5.6.7.8` via `connect`. Invalid prefixes are automatically moved to the withdrawn list (following [RFC 7606](https://datatracker.ietf.org/doc/html/rfc7606)), preventing propagation of unauthorized route announcements. RPKI uses cryptographic signatures to verify that an AS is authorized to originate a prefix - this protects against both malicious hijacks and configuration errors. By default, the RPKI data comes over HTTPS from Cloudflare's public [rpki-client](https://www.rpki-client.org/) export; point the global `--rpki` option at your own validator (RTR, `tls://`, a URL, or a local file) for production. `--peer` makes sure only the expected router can connect. NB: `listen` opens its port only after the RPKI data is loaded (which may take a few seconds), so a router or a `connect` that dials in earlier is refused; routers retry on their own, while `connect` needs `--retry`.
 
 ```bash
 # Secure 5.6.7.8 by validating routes from the router that dials in on :179

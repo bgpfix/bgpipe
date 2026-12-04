@@ -13,9 +13,11 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bgpfix/bgpfix/msg"
+	"github.com/bgpfix/bgpfix/pipe"
 	"github.com/bgpfix/bgpipe/core"
 	"github.com/bgpfix/bgpipe/pkg/extio"
 	"github.com/dsnet/compress/bzip2"
@@ -32,6 +34,13 @@ type Read struct {
 	url   *url.URL // if reading from URL
 
 	decompress string
+
+	estab   atomic.Bool  // BGP session established? only UPDATEs make sense then
+	dropped atomic.Int64 // non-UPDATEs dropped in a live session
+
+	// optional hooks for stages built on read, called from Run
+	onPath func(i int)         // before reading s.paths[i]
+	onMsg  func(*msg.Msg) bool // for each message, false drops it
 
 	mu    sync.Mutex    // guards fh and close (Stop runs concurrently with Run)
 	fh    io.ReadCloser // can be *os.File or http.Response.Body
@@ -50,7 +59,7 @@ func NewRead(parent *core.StageBase) core.Stage {
 	o.Args = []string{"path"}
 
 	f := o.Flags
-	f.String("decompress", "auto", "decompress the output (bzip2/gz/zstd/none/auto)")
+	f.String("decompress", "auto", "decompress the input (bzip2/gz/zstd/none/auto)")
 
 	s.eio = extio.NewExtio(parent, extio.MODE_READ, true)
 	return s
@@ -75,7 +84,30 @@ func (s *Read) Attach() error {
 			}
 		}
 	}
+	return s.attach()
+}
+
+// attach is the common part of Attach, after s.paths are set up
+func (s *Read) attach() error {
+	// NB: recorded OPEN/NOTIFY/KEEPALIVE would break a live session, unless asked for with --type
+	if len(s.K.Strings("type")) == 0 && s.hasSession() {
+		s.P.Options.OnEstablished(func(ev *pipe.Event) bool {
+			s.estab.Store(true)
+			return false
+		})
+	}
+
 	return s.eio.Attach()
+}
+
+// hasSession returns true iff the pipeline has a live BGP session over TCP
+func (s *Read) hasSession() bool {
+	for _, st := range s.B.Stages {
+		if st != nil && (st.Cmd == "connect" || st.Cmd == "listen") {
+			return true
+		}
+	}
+	return false
 }
 
 // setup parses the path argument p, making it the current path
@@ -225,6 +257,9 @@ func (s *Read) open() error {
 
 func (s *Read) Run() error {
 	for i, p := range s.paths {
+		if s.onPath != nil {
+			s.onPath(i)
+		}
 		if i > 0 {
 			if s.Ctx.Err() != nil {
 				return nil // stopped
@@ -256,16 +291,24 @@ func (s *Read) Stop() error {
 	return nil
 }
 
-// setFile makes fh the current file, unless the stage is already stopping
 // parse parses UPDATEs here, in parallel to the pipe, which then skips them.
 // NB: on error, m is left as-is: the pipe parses it again, and reports the error
 func (s *Read) parse(m *msg.Msg) bool {
+	if s.onMsg != nil && !s.onMsg(m) {
+		return false
+	}
 	if m.Type == msg.UPDATE {
 		m.CopyData().Parse(s.P.Caps)
+	} else if s.estab.Load() {
+		if s.dropped.Add(1) == 1 {
+			s.Warn().Stringer("type", m.Type).Msg("BGP session established, dropping non-UPDATE messages (use --type to override)")
+		}
+		return false
 	}
 	return true
 }
 
+// setFile makes fh the current file, unless the stage is already stopping
 func (s *Read) setFile(fh io.ReadCloser) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
