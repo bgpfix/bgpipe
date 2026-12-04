@@ -20,11 +20,11 @@ identically on either.
 | MRT type | Subtypes | Source | Support |
 |----------|----------|--------|---------|
 | `BGP4MP` / `BGP4MP_ET` (16, 17) | `MESSAGE`, `MESSAGE_AS4`, `*_LOCAL`, `*_ADDPATH` | update dumps | read + write |
-| `TABLE_DUMP_V2` (13) | `PEER_INDEX_TABLE`, `RIB_IPV4_UNICAST`, `RIB_IPV6_UNICAST` | modern table dumps | read |
+| `TABLE_DUMP_V2` (13) | `PEER_INDEX_TABLE`, `RIB_IPV4_UNICAST`, `RIB_IPV6_UNICAST`, `*_ADDPATH` | modern table dumps | read |
 | `TABLE_DUMP` (12) | `AFI_IPV4`, `AFI_IPV6` | legacy table dumps (older archives) | read |
 
-Records of other types and subtypes (`RIB_GENERIC`, multicast RIBs, ADD-PATH
-RIBs, OSPF, IS-IS) are skipped silently, so a mixed archive still streams the
+Records of other types and subtypes (`RIB_GENERIC`, multicast RIBs, OSPF,
+IS-IS) are skipped silently, so a mixed archive still streams the
 records bgpipe understands.
 
 Writing MRT (via [write](stages/write.md) `--format mrt`) always produces
@@ -54,6 +54,10 @@ bgpipe converts these into **synthetic UPDATE messages**: the prefix becomes
 NLRI, the entry's attributes become the message attributes, and the peer is
 recorded in tags. The result is a stream that looks exactly like a router
 receiving the full table from every peer at once.
+
+ADD-PATH RIB records (RFC 8050) can hold several paths per peer for one prefix,
+each with its Path Identifier: these become UPDATEs with ADD-PATH NLRI (eg.
+`#36#10.0.10.0/24` in JSON), never bundled with prefixes from plain RIB records.
 
 ### Peer tags
 
@@ -213,7 +217,7 @@ you need.
 ## Limitations
 
 - Table dumps are **read-only**; bgpipe writes update dumps (`BGP4MP_ET`) only.
-- `RIB_GENERIC`, multicast RIBs, and ADD-PATH RIB subtypes are skipped.
+- `RIB_GENERIC` and multicast RIBs (including their ADD-PATH subtypes) are skipped.
 - Synthetic UPDATEs carry no withdrawals -- a snapshot only states what was present.
 - Timestamps come from the MRT record header, so every message from one snapshot
   shares the snapshot time.
