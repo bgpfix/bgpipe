@@ -1,8 +1,10 @@
 package stages
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -45,5 +47,32 @@ func TestReadTypes(t *testing.T) {
 		if got := strings.Join(types, ","); got != tc.want {
 			t.Errorf("%v: got %s, want %s", tc.args, got, tc.want)
 		}
+	}
+}
+
+// read --pardon skips a bad MRT record, and reads the rest of the file
+func TestReadMrtPardon(t *testing.T) {
+	rec := func(af byte) []byte {
+		body := []byte{0xfd, 0xe9, 0xfd, 0xea, 0, 0, 0, af, 192, 0, 2, 1, 192, 0, 2, 2}
+		body = append(body, bytes.Repeat([]byte{0xff}, 16)...)
+		body = append(body, 0, 19, 4) // KEEPALIVE
+		return append([]byte{0x69, 0, 0, 0, 0, 16, 0, 1, 0, 0, 0, byte(len(body))}, body...)
+	}
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in.mrt"), filepath.Join(dir, "out.json")
+	if err := os.WriteFile(in, slices.Concat(rec(1), rec(7), rec(1)), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tryBgpipe("--", "read", "--type", "all", in, "--", "write", out); err == nil {
+		t.Error("want an error without --pardon")
+	}
+	runBgpipe(t, "--", "read", "--type", "all", "--pardon", in, "--", "write", out)
+	buf, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(buf), "KEEPALIVE"); n != 2 {
+		t.Errorf("got %d messages, want 2:\n%s", n, buf)
 	}
 }

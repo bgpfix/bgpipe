@@ -602,6 +602,9 @@ func (eio *Extio) ReadBuf(buf []byte, cb pipe.CallbackFunc) (read_err error) {
 		}
 	} else if eio.opt_mrt { // MRT message(s)
 		_, err := eio.mrt.WriteFunc(buf, check)
+		for eio.opt_pardon && err != nil && err != io.ErrUnexpectedEOF && !errors.Is(err, pipe.ErrInClosed) {
+			_, err = eio.mrt.WriteFunc(nil, check) // NB: the rest of buf, buffered after the error
+		}
 		switch err {
 		case nil:
 			break // success
