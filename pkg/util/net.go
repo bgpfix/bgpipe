@@ -249,10 +249,10 @@ func DialRetry(s *core.StageBase, dialer *net.Dialer, network, address string) (
 		// check the result
 		if err == nil {
 			return conn, nil // success
+		} else if s.Ctx.Err() != nil {
+			return nil, context.Cause(s.Ctx) // stopping
 		} else if !retry || (retry_max > 0 && try >= retry_max) {
 			return nil, err // no (more) retries
-		} else if s.Ctx.Err() != nil {
-			return nil, err // stopping
 		} else {
 			// NB: retry also "connection refused" etc., eg. while the other side restarts
 			s.Warn().Err(err).Msg("dial failed, retrying")

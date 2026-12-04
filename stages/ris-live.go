@@ -160,7 +160,11 @@ func (s *RisLive) Run() error {
 		s.Info().Str("url", s.url).Msg("connected")
 		start := time.Now()
 		err = s.stream(resp)
-		if !s.retry {
+		if s.Ctx.Err() != nil {
+			return context.Cause(s.Ctx) // stopping
+		} else if err == core.ErrStageStopped {
+			return err // eg. pipe input closed by head
+		} else if !s.retry {
 			return fmt.Errorf("stream error: %w", err)
 		} else {
 			s.Warn().Err(err).Msg("stream ended")
@@ -210,7 +214,7 @@ func (s *RisLive) stream(resp *http.Response) error {
 		// parse and process message
 		ts, err := s.process(line)
 		if s.Ctx.Err() != nil || err == pipe.ErrInClosed {
-			return nil // stopping
+			return core.ErrStageStopped // stopping
 		} else if err != nil {
 			s.Warn().Err(err).Msgf("input error: %s", line)
 			continue

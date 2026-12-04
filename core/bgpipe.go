@@ -182,6 +182,9 @@ func (b *Bgpipe) stopStages() {
 	}
 }
 
+// StopHardTimeout is the max time to stop after a signal, before exiting anyway
+var StopHardTimeout = 30 * time.Second
+
 // handleSignals listens for OS signals
 func (b *Bgpipe) handleSignals() {
 	// setup signal channel
@@ -197,6 +200,13 @@ func (b *Bgpipe) handleSignals() {
 		case sig := <-ch:
 			signal.Reset() // NB: reset to default behavior after first signal
 			b.Warn().Stringer("signal", sig).Msg("signal received, stopping...")
+
+			// NB: a stage blocked in a syscall (eg. writing to a stuck pipe) can't be stopped
+			time.AfterFunc(StopHardTimeout, func() {
+				b.Error().Msgf("could not stop in %s, exiting", StopHardTimeout)
+				os.Exit(1)
+			})
+
 			b.stopStages() // NB: in order, so each stage drains into the next
 			return
 		}

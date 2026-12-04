@@ -1,6 +1,7 @@
 package stages
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/netip"
@@ -86,7 +87,8 @@ func (s *Listen) Prepare() error {
 	if err != nil {
 		return err
 	}
-	defer l.Close() // NB: also stop listening after the first connection
+	defer l.Close()                                        // NB: also stop listening after the first connection
+	defer context.AfterFunc(s.Ctx, func() { l.Close() })() // NB: unblock Accept() on stop
 
 	// add a listen timeout?
 	if t := k.Duration("timeout"); t > 0 {
@@ -102,6 +104,9 @@ func (s *Listen) Prepare() error {
 	for s.conn == nil {
 		conn, err := l.Accept()
 		if err != nil {
+			if s.Ctx.Err() != nil {
+				return context.Cause(s.Ctx)
+			}
 			return err
 		} else if s.allowed(conn.RemoteAddr()) {
 			s.conn = conn
