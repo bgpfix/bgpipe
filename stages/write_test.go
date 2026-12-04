@@ -46,7 +46,7 @@ func TestWrite(t *testing.T) {
 	for _, name := range []string{"out.json", "out.json.gz"} {
 		t.Run(name, func(t *testing.T) {
 			outpath := filepath.Join(dir, name)
-			runBgpipe(t, "--", "read", inpath, "--", "write", outpath)
+			runBgpipe(t, "--", "read", "--type", "all", inpath, "--", "write", outpath)
 
 			fh, err := os.Open(outpath)
 			if err != nil {
@@ -102,8 +102,8 @@ func TestWriteModes(t *testing.T) {
 	if err := os.WriteFile(out, []byte("existing\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	runBgpipe(t, "--", "read", in, "--", "write", "--append", out)
-	runBgpipe(t, "--", "read", in, "--", "write", "--append", out)
+	runBgpipe(t, "--", "read", "--type", "all", in, "--", "write", "--append", out)
+	runBgpipe(t, "--", "read", "--type", "all", in, "--", "write", "--append", out)
 	if got, want := read(out), "existing\n"+msg+msg; got != want {
 		t.Fatalf("--append: got %q, want %q", got, want)
 	}
@@ -113,7 +113,7 @@ func TestWriteModes(t *testing.T) {
 	if err := os.WriteFile(out, []byte("existing\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := tryBgpipe("--", "read", in, "--", "write", "--create", out); err == nil {
+	if err := tryBgpipe("--", "read", "--type", "all", in, "--", "write", "--create", out); err == nil {
 		t.Fatal("--create: want error for an existing file")
 	}
 	if got := read(out); got != "existing\n" {
@@ -122,14 +122,14 @@ func TestWriteModes(t *testing.T) {
 
 	// --create writes a new file
 	out = filepath.Join(dir, "new.json")
-	runBgpipe(t, "--", "read", in, "--", "write", "--create", out)
+	runBgpipe(t, "--", "read", "--type", "all", in, "--", "write", "--create", out)
 	if got := read(out); got != msg {
 		t.Fatalf("--create: got %q, want %q", got, msg)
 	}
 
 	// a *.tmp target is the user's file: appended to, never renamed
 	out = filepath.Join(dir, "x.json.tmp")
-	runBgpipe(t, "--", "read", in, "--", "write", "--format", "json", "--append", out)
+	runBgpipe(t, "--", "read", "--type", "all", in, "--", "write", "--format", "json", "--append", out)
 	if got := read(out); got != msg {
 		t.Fatalf("*.tmp target: got %q, want %q", got, msg)
 	}

@@ -11,9 +11,9 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/bgpfix/bgpfix/msg"
@@ -34,12 +34,10 @@ type Read struct {
 
 	decompress string
 
-	live    bool         // live BGP session? only UPDATEs make sense once established
-	dropped atomic.Int64 // non-UPDATEs dropped in a live session
-
 	// optional hooks for stages built on read, called from Run
-	onPath func(i int)         // before reading s.paths[i]
-	onMsg  func(*msg.Msg) bool // for each message, false drops it
+	onPath  func(i int)         // before reading s.paths[i]
+	onMsg   func(*msg.Msg) bool // for each message, false drops it
+	skipBad bool                // warn and skip files that fail, instead of stopping
 
 	mu    sync.Mutex    // guards fh and close (Stop runs concurrently with Run)
 	fh    io.ReadCloser // can be *os.File or http.Response.Body
@@ -61,6 +59,11 @@ func NewRead(parent *core.StageBase) core.Stage {
 	f.String("decompress", "auto", "decompress the input (bzip2/gz/zstd/none/auto)")
 
 	s.eio = extio.NewExtio(parent, extio.MODE_READ, true)
+
+	// NB: only UPDATEs by default, see attach()
+	ft := f.Lookup("type")
+	ft.Usage = "read only messages of given type(s), or all"
+	ft.DefValue = "[UPDATE]"
 	return s
 }
 
@@ -88,20 +91,15 @@ func (s *Read) Attach() error {
 
 // attach is the common part of Attach, after s.paths are set up
 func (s *Read) attach() error {
-	// NB: recorded OPEN/NOTIFY/KEEPALIVE would break a live session, unless asked for with --type
-	s.live = len(s.K.Strings("type")) == 0 && s.hasSession()
+	// NB: only UPDATEs by default: recorded OPEN/KEEPALIVE/NOTIFY are rarely useful, and would break a live session
+	switch types := s.K.Strings("type"); {
+	case len(types) == 0:
+		s.K.Set("type", []string{"UPDATE"})
+	case slices.ContainsFunc(types, func(t string) bool { return strings.EqualFold(t, "all") }):
+		s.K.Set("type", []string{})
+	}
 
 	return s.eio.Attach()
-}
-
-// hasSession returns true iff the pipeline has a live BGP session over TCP
-func (s *Read) hasSession() bool {
-	for _, st := range s.B.Stages {
-		if st != nil && (st.Cmd == "connect" || st.Cmd == "listen") {
-			return true
-		}
-	}
-	return false
 }
 
 // setup parses the path argument p, making it the current path
@@ -254,7 +252,7 @@ func (s *Read) Run() error {
 		if s.onPath != nil {
 			s.onPath(i)
 		}
-		if i > 0 {
+		if i > 0 || s.rd == nil { // NB: Prepare opens the first path, unless skipped
 			if s.Ctx.Err() != nil {
 				return nil // stopped
 			}
@@ -264,6 +262,8 @@ func (s *Read) Run() error {
 			if err := s.open(); err != nil {
 				if s.Ctx.Err() != nil {
 					return context.Cause(s.Ctx)
+				} else if s.skip(p, err) {
+					continue
 				}
 				return err
 			}
@@ -271,11 +271,21 @@ func (s *Read) Run() error {
 
 		err := s.eio.ReadStream(s.rd, s.parse)
 		s.closeFile()
-		if err != nil {
+		if err != nil && !s.skip(p, err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// skip returns true iff a failed path p should be skipped
+func (s *Read) skip(p string, err error) bool {
+	if !s.skipBad || s.Ctx.Err() != nil {
+		return false
+	}
+	s.Warn().Err(err).Msgf("skipping %s", p)
+	s.eio.ResetInput()
+	return true
 }
 
 func (s *Read) Stop() error {
@@ -293,11 +303,6 @@ func (s *Read) parse(m *msg.Msg) bool {
 	}
 	if m.Type == msg.UPDATE {
 		m.CopyData().Parse(s.P.Caps)
-	} else if s.live && s.P.R.LastAlive.Load() != 0 && s.P.L.LastAlive.Load() != 0 { // NB: established
-		if s.dropped.Add(1) == 1 {
-			s.Warn().Stringer("type", m.Type).Msg("BGP session established, dropping non-UPDATE messages (use --type to override)")
-		}
-		return false
 	}
 	return true
 }

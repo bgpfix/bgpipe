@@ -42,12 +42,12 @@ one, eg. still being written, garbles the start of the next one and stops the
 stage with an error), and local files are checked for existence before
 anything is read.
 
-In a pipeline with a live BGP session (a [connect](connect.md) or
-[listen](listen.md) stage), once the session is established, the stage
-injects only UPDATE messages. The OPEN, NOTIFY, and KEEPALIVE messages
-recorded in a file belong to other sessions, and the peer would close this
-one on the first of them. Use `--type` to select message types explicitly
-and turn this off.
+By default, the stage reads only UPDATE messages. The OPEN, KEEPALIVE, and
+NOTIFY messages recorded in a file belong to other BGP sessions: they rarely
+matter for analysis, and a live peer would close the session on the first of
+them (eg. when replaying into [connect](connect.md) or [listen](listen.md)).
+Use `--type all` to read all messages, eg. to convert a whole session capture
+to another format, or `--type` with a list of types.
 
 ## Options
 
@@ -55,7 +55,7 @@ and turn this off.
 |--------|------|---------|-------------|
 | `--decompress` | string | `auto` | Decompression: `auto`, `gz`, `bzip2`, `zstd`, or `none` |
 | `--format` | string | `auto` | Data format: `json`, `raw`, `mrt`, `exa`, `bmp`, `obmp`, or `auto` |
-| `--type` | strings | | Process only messages of given type(s) |
+| `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
 | `--skip` | strings | | Skip messages of given type(s) |
 | `--pardon` | bool | `false` | Ignore input parsing errors |
 | `--no-seq` | bool | `false` | Overwrite input sequence numbers |
@@ -88,6 +88,12 @@ Convert MRT to JSON:
 bgpipe -- read updates.mrt.gz -- write output.json
 ```
 
+Convert a whole session capture, with its OPEN, KEEPALIVE, and NOTIFY messages:
+
+```bash
+bgpipe -- read --type all session.json -- write session.mrt
+```
+
 Stream a RouteViews RIB snapshot as BGP UPDATEs:
 
 ```bash
@@ -114,5 +120,6 @@ bgpipe \
 
 [write](write.md),
 [stdin](stdin.md),
+[bgpkit](bgpkit.md),
 [MRT files](../mrt.md),
 [Stages overview](index.md)
