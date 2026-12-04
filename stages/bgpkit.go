@@ -25,6 +25,8 @@ type Bgpkit struct {
 	query  url.Values   // broker search query
 	files  []brokerItem // files to read, in order
 	file   *brokerItem  // current file
+	notime bool         // --no-time, applied in check()
+	notags bool         // --no-tags, applied in check()
 }
 
 // brokerItem is one MRT file in the BGPKIT Broker search results
@@ -102,6 +104,11 @@ func (s *Bgpkit) Attach() error {
 	if k.String("format") == "auto" {
 		k.Set("format", "mrt")
 	}
+
+	// NB: apply --no-time and --no-tags in check(), after trimming to the time range
+	s.notime, s.notags = k.Bool("no-time"), k.Bool("no-tags")
+	k.Set("no-time", false)
+	k.Set("no-tags", false)
 
 	return s.attach()
 }
@@ -184,7 +191,14 @@ func (s *Bgpkit) check(m *msg.Msg) bool {
 	if f.DataType == "updates" && (m.Time.Before(s.start) || m.Time.After(s.end)) {
 		return false
 	}
-	m.Tags.Set("COLLECTOR", f.Collector)
+	if s.notime {
+		m.Time = time.Now().UTC()
+	}
+	if s.notags {
+		m.Tags.Reset()
+	} else {
+		m.Tags.Set("COLLECTOR", f.Collector)
+	}
 	return true
 }
 

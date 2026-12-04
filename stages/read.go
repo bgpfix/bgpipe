@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/bgpfix/bgpfix/msg"
-	"github.com/bgpfix/bgpfix/pipe"
 	"github.com/bgpfix/bgpipe/core"
 	"github.com/bgpfix/bgpipe/pkg/extio"
 	"github.com/dsnet/compress/bzip2"
@@ -35,7 +34,7 @@ type Read struct {
 
 	decompress string
 
-	estab   atomic.Bool  // BGP session established? only UPDATEs make sense then
+	live    bool         // live BGP session? only UPDATEs make sense once established
 	dropped atomic.Int64 // non-UPDATEs dropped in a live session
 
 	// optional hooks for stages built on read, called from Run
@@ -90,12 +89,7 @@ func (s *Read) Attach() error {
 // attach is the common part of Attach, after s.paths are set up
 func (s *Read) attach() error {
 	// NB: recorded OPEN/NOTIFY/KEEPALIVE would break a live session, unless asked for with --type
-	if len(s.K.Strings("type")) == 0 && s.hasSession() {
-		s.P.Options.OnEstablished(func(ev *pipe.Event) bool {
-			s.estab.Store(true)
-			return false
-		})
-	}
+	s.live = len(s.K.Strings("type")) == 0 && s.hasSession()
 
 	return s.eio.Attach()
 }
@@ -299,7 +293,7 @@ func (s *Read) parse(m *msg.Msg) bool {
 	}
 	if m.Type == msg.UPDATE {
 		m.CopyData().Parse(s.P.Caps)
-	} else if s.estab.Load() {
+	} else if s.live && s.P.R.LastAlive.Load() != 0 && s.P.L.LastAlive.Load() != 0 { // NB: established
 		if s.dropped.Add(1) == 1 {
 			s.Warn().Stringer("type", m.Type).Msg("BGP session established, dropping non-UPDATE messages (use --type to override)")
 		}

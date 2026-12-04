@@ -320,6 +320,7 @@ func (s *Write) Run() error {
 	err := s.run()
 	if s.fpath == "-" && errors.Is(err, syscall.EPIPE) {
 		// NB: the reader is gone (eg. | head): stop quietly, as UNIX tools do
+		s.eio.OutputClose() // NB: unblock senders, Stop() won't be called after Run() returns
 		go s.P.Stop()
 		return nil
 	}
