@@ -13,7 +13,7 @@ bgpipe [OPTIONS] [--] STAGE1 [OPTIONS] [ARGS] [--] STAGE2 [OPTIONS] [ARGS] ...
 | Stage | Description |
 |-------|-------------|
 | [aspa](aspa.md) | Validate AS paths using RPKI ASPA |
-| [bgpkit](bgpkit.md) | Stream RIPE RIS and RouteViews MRT archives, found with BGPKIT Broker |
+| [bgpkit](bgpkit.md) | Stream historical RIPE RIS and RouteViews data for a time range |
 | [bmp](bmp.md) | Collect or export a BMP feed over TCP |
 | [combine](combine.md) | Combine UPDATEs with the same attributes into one |
 | [connect](connect.md) | Connect to a BGP endpoint over TCP |

@@ -43,21 +43,26 @@ func NewBgpkit(parent *core.StageBase) core.Stage {
 	s := &Bgpkit{Read: NewRead(parent).(*Read)}
 
 	o := &s.Options
-	o.Descr = "stream RIPE RIS and RouteViews MRT archives, found with BGPKIT Broker"
+	o.Descr = "stream historical RIPE RIS and RouteViews data for a time range"
 	o.Args = nil
 
 	// NB: names follow monocle search, where they mean the same
 	f := o.Flags
 	f.StringP("start-ts", "t", "", "start time: RFC3339, YYYY-MM-DD, or UNIX timestamp")
-	f.StringP("end-ts", "T", "", "end time (default: start + duration, or now)")
+	f.StringP("end-ts", "T", "", "end time, excluded (default: start + duration, or now)")
 	f.StringP("duration", "d", "", "time range duration, eg. 30m, 2h, or 1d")
-	f.StringSliceP("collector", "c", nil, "collector(s), eg. rrc00,route-views2 (default: all)")
-	f.StringP("project", "P", "", "riperis or routeviews (default: both)")
-	f.StringP("dump-type", "D", "updates", "updates, rib, or rib-updates")
+	f.StringSliceP("collector", "c", nil, "collector(s), eg. rrc00,linx,route-views2 (default: all)")
+	f.StringP("project", "P", "", "ris (RIPE RIS) or rv (RouteViews) (default: both)")
+	f.StringP("dump-type", "D", "updates", "updates (changes), rib (table snapshots), or rib-updates (both)")
 	f.String("broker", "https://api.bgpkit.com/v3/broker", "BGPKIT Broker API URL")
+
+	// NB: all broker files are compressed MRT, named after their compression
+	f.MarkHidden("format")
+	f.MarkHidden("decompress")
 
 	s.onPath = s.nextFile
 	s.onMsg = s.check
+	s.skipBad = true // NB: one missing archive file should not stop a long stream
 	return s
 }
 
@@ -76,14 +81,24 @@ func (s *Bgpkit) Attach() error {
 	q.Set("ts_start", s.start.Format(time.RFC3339))
 	q.Set("ts_end", s.end.Format(time.RFC3339))
 	if v := k.Strings("collector"); len(v) > 0 {
-		q.Set("collector_id", strings.Join(v, ","))
+		var ids []string
+		for _, c := range v {
+			ids = append(ids, c)
+			// NB: tags use rv-live names (eg. linx), the broker has route-views.linx; it ignores unknown ids
+			if !strings.HasPrefix(c, "rrc") && !strings.HasPrefix(c, "route-views") {
+				ids = append(ids, "route-views."+c)
+			}
+		}
+		q.Set("collector_id", strings.Join(ids, ","))
 	}
 	switch v := strings.ToLower(k.String("project")); v {
 	case "":
-	case "riperis", "routeviews":
-		q.Set("project", v)
+	case "ris":
+		q.Set("project", "riperis")
+	case "rv":
+		q.Set("project", "routeviews")
 	default:
-		return fmt.Errorf("--project: invalid value '%s', must be riperis or routeviews", v)
+		return fmt.Errorf("--project: invalid value '%s', must be ris or rv", v)
 	}
 	switch v := strings.ToLower(k.String("dump-type")); v {
 	case "updates", "rib":
@@ -100,10 +115,8 @@ func (s *Bgpkit) Attach() error {
 		return fmt.Errorf("--broker: %w", err)
 	}
 
-	// all broker files are MRT
-	if k.String("format") == "auto" {
-		k.Set("format", "mrt")
-	}
+	k.Set("format", "mrt")
+	k.Set("decompress", "auto")
 
 	// NB: apply --no-time and --no-tags in check(), after trimming to the time range
 	s.notime, s.notags = k.Bool("no-time"), k.Bool("no-tags")
@@ -123,18 +136,22 @@ func (s *Bgpkit) Prepare() error {
 	}
 
 	var size int64
+	var ribs int
 	s.files, s.paths = files, nil
 	for _, f := range files {
 		s.paths = append(s.paths, f.URL)
 		size += f.Size
+		if f.DataType == "rib" {
+			ribs++
+		}
 	}
-	s.Info().Int("files", len(files)).Str("size", fmt.Sprintf("%.1fMB", float64(size)/1e6)).
+	s.Info().Int("files", len(files)).Int("ribs", ribs).Str("size", fmt.Sprintf("%.1fMB", float64(size)/1e6)).
 		Msgf("streaming %s .. %s", s.start.Format(time.RFC3339), s.end.Format(time.RFC3339))
-
-	if err := s.setup(s.paths[0]); err != nil {
-		return err
+	if ribs == 0 && s.query.Get("data_type") == "" {
+		s.Warn().Msg("no RIB dumps in the time range: RIPE RIS makes them every 8h (00:00, 08:00, 16:00 UTC), RouteViews every 2h")
 	}
-	return s.Read.Prepare()
+
+	return nil // NB: Run opens the files
 }
 
 // search queries the broker for all files matching s.query
@@ -188,8 +205,8 @@ func (s *Bgpkit) nextFile(i int) {
 // check trims update dumps to the time range, and tags the collector
 func (s *Bgpkit) check(m *msg.Msg) bool {
 	f := s.file
-	if f.DataType == "updates" && (m.Time.Before(s.start) || m.Time.After(s.end)) {
-		return false
+	if f.DataType == "updates" && (m.Time.Before(s.start) || !m.Time.Before(s.end)) {
+		return false // NB: the end is excluded, so consecutive ranges don't overlap
 	}
 	if s.notime {
 		m.Time = time.Now().UTC()
@@ -197,7 +214,7 @@ func (s *Bgpkit) check(m *msg.Msg) bool {
 	if s.notags {
 		m.Tags.Reset()
 	} else {
-		m.Tags.Set("COLLECTOR", f.Collector)
+		m.Tags.Collector = strings.TrimPrefix(f.Collector, "route-views.") // NB: as in rv-live
 	}
 	return true
 }
@@ -251,8 +268,8 @@ func bgpkitRange(start, end, dur string, now time.Time) (t0, t1 time.Time, err e
 		return t0, t1, errors.New("need --start-ts or --duration")
 	}
 
-	if t1.Before(t0) {
-		return t0, t1, errors.New("--end-ts before --start-ts")
+	if !t1.After(t0) {
+		return t0, t1, errors.New("--end-ts must be after --start-ts")
 	}
 	return t0, t1, nil
 }
@@ -264,6 +281,7 @@ func parseTime(v string) (time.Time, error) {
 	}
 	for _, layout := range []string{
 		time.RFC3339,
+		"2006-01-02T15:04Z07:00",
 		"2006-01-02T15:04:05",
 		"2006-01-02T15:04",
 		"2006-01-02 15:04:05",

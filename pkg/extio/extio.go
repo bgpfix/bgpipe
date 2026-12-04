@@ -370,12 +370,7 @@ func (eio *Extio) Attach() error {
 			eio.InputD = eio.InputR
 		}
 
-		eio.mrt = mrt.NewReader(p, eio.InputD)
-		eio.mrt.NoTags = eio.opt_notags
-
-		eio.bmp = bmp.NewReader(p, eio.InputD)
-		eio.bmp.NoTags = eio.opt_notags
-		eio.bmp.OpenBMP = eio.opt_obmp
+		eio.newReaders()
 	} else {
 		eio.Options.IsProducer = false
 		eio.Options.FilterOut = false // NB: no inputs to filter
@@ -555,6 +550,26 @@ func (eio *Extio) exaSelf(x *exa.Exa) {
 	}
 	if len(x.ASPath) == 0 && us != nil && peer != nil && us.GetASN() != peer.GetASN() {
 		x.ASPath = append(x.ASPath, us.GetASN())
+	}
+}
+
+// newReaders creates new MRT and BMP readers
+func (eio *Extio) newReaders() {
+	eio.mrt = mrt.NewReader(eio.P, eio.InputD)
+	eio.mrt.NoTags = eio.opt_notags
+
+	eio.bmp = bmp.NewReader(eio.P, eio.InputD)
+	eio.bmp.NoTags = eio.opt_notags
+	eio.bmp.OpenBMP = eio.opt_obmp
+}
+
+// ResetInput drops partial input left by a failed stream (eg. a truncated file),
+// so the next stream starts clean. NB: not for raw input, buffered in the pipe.
+func (eio *Extio) ResetInput() {
+	eio.buf.Reset()
+	eio.discard = false
+	if eio.mrt != nil {
+		eio.newReaders()
 	}
 }
 
