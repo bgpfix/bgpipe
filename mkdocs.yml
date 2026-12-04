@@ -6,6 +6,7 @@ nav:
   - Stages:
     - Overview: stages/index.md
     - aspa: stages/aspa.md
+    - bgpkit: stages/bgpkit.md
     - bmp: stages/bmp.md
     - combine: stages/combine.md
     - connect: stages/connect.md

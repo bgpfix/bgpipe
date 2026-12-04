@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime/debug"
@@ -180,6 +181,7 @@ func (b *Bgpipe) parseArgs(args []string) error {
 
 	// parse stages and their args
 	args = b.F.Args()
+	var extra *StageBase // previous stage, iff it left unused args
 	for idx := 1; len(args) > 0; idx++ {
 		// skip empty stages
 		if args[0] == "--" {
@@ -218,7 +220,9 @@ func (b *Bgpipe) parseArgs(args []string) error {
 
 		// get s for cmd
 		s, err := b.AddStage(idx, cmd)
-		if err != nil {
+		if errors.Is(err, ErrStageCmd) && extra != nil {
+			return fmt.Errorf("%w (an extra argument to %s?)", err, extra)
+		} else if err != nil {
 			return err
 		}
 
@@ -241,6 +245,10 @@ func (b *Bgpipe) parseArgs(args []string) error {
 		if remargs, err := s.parseArgs(args); err != nil {
 			return err
 		} else {
+			extra = nil
+			if len(remargs) > 0 {
+				extra = s
+			}
 			args = append(remargs, nextargs...)
 		}
 	}

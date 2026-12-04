@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bgpfix/bgpfix/bmp"
 	"github.com/bgpfix/bgpfix/exa"
@@ -142,19 +143,10 @@ func (eio *Extio) DetectPath(path string) (success bool) {
 		}
 	}()
 
-	fname := strings.ToLower(filepath.Base(path))
-
-	// looks like RouteViews / RIPE RIS MRT dumps?
-	switch {
-	case strings.HasPrefix(fname, "updates.2") || fname == "latest-update.gz":
-		eio.opt_mrt = true
-		return true
-	case strings.HasPrefix(fname, "rib.2") || strings.HasPrefix(fname, "bview.2") || fname == "latest-bview.gz":
-		eio.opt_mrt = true
-		return true
-	}
+	base := strings.ToLower(filepath.Base(path))
 
 	// drop compression suffixes
+	fname := base
 	switch ext := filepath.Ext(fname); ext {
 	case ".gz", ".zstd", ".zst", ".bz2":
 		fname = strings.TrimSuffix(fname, ext)
@@ -182,6 +174,16 @@ func (eio *Extio) DetectPath(path string) (success bool) {
 		return true
 	}
 
+	// looks like RouteViews / RIPE RIS MRT dumps? NB: after extensions, eg. for updates.20260101.0000.json
+	switch {
+	case strings.HasPrefix(base, "updates.2") || base == "latest-update.gz":
+		eio.opt_mrt = true
+		return true
+	case strings.HasPrefix(base, "rib.2") || strings.HasPrefix(base, "bview.2") || base == "latest-bview.gz":
+		eio.opt_mrt = true
+		return true
+	}
+
 	return false
 }
 
@@ -199,8 +201,9 @@ func (eio *Extio) DetectSample(br *bufio.Reader) (success bool) {
 		}
 	}()
 
-	// looks like JSON?
-	if buf[0] == '[' || buf[0] == '{' {
+	// looks like JSON? NB: MRT can start with '[' too (2018 timestamps), but text never has NUL
+	buf, _ = br.Peek(mrt.HEADLEN) // NB: may be shorter, eg. a tiny JSON file
+	if (buf[0] == '[' || buf[0] == '{') && bytes.IndexByte(buf, 0) < 0 {
 		// default JSON
 		return true
 	}
@@ -368,12 +371,7 @@ func (eio *Extio) Attach() error {
 			eio.InputD = eio.InputR
 		}
 
-		eio.mrt = mrt.NewReader(p, eio.InputD)
-		eio.mrt.NoTags = eio.opt_notags
-
-		eio.bmp = bmp.NewReader(p, eio.InputD)
-		eio.bmp.NoTags = eio.opt_notags
-		eio.bmp.OpenBMP = eio.opt_obmp
+		eio.newReaders()
 	} else {
 		eio.Options.IsProducer = false
 		eio.Options.FilterOut = false // NB: no inputs to filter
@@ -506,8 +504,8 @@ func (eio *Extio) ReadSingle(buf []byte, cb pipe.CallbackFunc) (read_err error) 
 	if read_err != nil {
 		if eio.opt_pardon {
 			read_err = nil
-		} else if eio.opt_raw {
-			eio.Err(read_err).Hex("input", buf[:min(len(buf), 1000)]).Msg("input read single error")
+		} else if eio.opt_raw || !utf8.Valid(buf) { // NB: eg. binary data read as text
+			eio.Err(read_err).Hex("input", buf[:min(len(buf), 100)]).Msg("input read single error")
 		} else {
 			eio.Err(read_err).Bytes("input", buf[:min(len(buf), 1000)]).Msg("input read single error")
 		}
@@ -556,6 +554,26 @@ func (eio *Extio) exaSelf(x *exa.Exa) {
 	}
 }
 
+// newReaders creates new MRT and BMP readers
+func (eio *Extio) newReaders() {
+	eio.mrt = mrt.NewReader(eio.P, eio.InputD)
+	eio.mrt.NoTags = eio.opt_notags
+
+	eio.bmp = bmp.NewReader(eio.P, eio.InputD)
+	eio.bmp.NoTags = eio.opt_notags
+	eio.bmp.OpenBMP = eio.opt_obmp
+}
+
+// ResetInput drops partial input left by a failed stream (eg. a truncated file),
+// so the next stream starts clean. NB: not for raw input, buffered in the pipe.
+func (eio *Extio) ResetInput() {
+	eio.buf.Reset()
+	eio.discard = false
+	if eio.mrt != nil {
+		eio.newReaders()
+	}
+}
+
 // ReadBuf reads all messages from the process, as bytes in buf, buffering if needed.
 // Must not be used concurrently. cb may be nil.
 func (eio *Extio) ReadBuf(buf []byte, cb pipe.CallbackFunc) (read_err error) {
@@ -584,6 +602,9 @@ func (eio *Extio) ReadBuf(buf []byte, cb pipe.CallbackFunc) (read_err error) {
 		}
 	} else if eio.opt_mrt { // MRT message(s)
 		_, err := eio.mrt.WriteFunc(buf, check)
+		for eio.opt_pardon && err != nil && err != io.ErrUnexpectedEOF && !errors.Is(err, pipe.ErrInClosed) {
+			_, err = eio.mrt.WriteFunc(nil, check) // NB: the rest of buf, buffered after the error
+		}
 		switch err {
 		case nil:
 			break // success
@@ -661,6 +682,20 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 		}
 	}()
 
+	// flush emits pending aggregated messages (MRT table dumps)
+	flush := func() error {
+		if !eio.opt_mrt || eio.mrt == nil {
+			return nil
+		}
+		check := eio.checkMsg
+		if cb != nil {
+			check = func(m *msg.Msg) bool {
+				return eio.checkMsg(m) && cb(m)
+			}
+		}
+		return eio.mrt.Flush(check)
+	}
+
 	buf := make([]byte, 64*1024)
 	for {
 		// block on read, try parsing
@@ -672,6 +707,9 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 		// should stop here?
 		switch {
 		case read_err != nil:
+			if !errors.Is(read_err, pipe.ErrInClosed) {
+				flush() // NB: keep the complete routes read so far
+			}
 			return read_err
 		case err == io.EOF:
 			// NB: the last line may lack the newline; don't lose it, nor glue it to the next input
@@ -680,18 +718,22 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 					return err
 				}
 			}
-			// emit pending aggregated messages (MRT table dumps)
+			if err := flush(); err != nil {
+				return err
+			}
+
+			// NB: a truncated MRT record must not glue onto the next input
 			if eio.opt_mrt && eio.mrt != nil {
-				check := eio.checkMsg
-				if cb != nil {
-					check = func(m *msg.Msg) bool {
-						return eio.checkMsg(m) && cb(m)
+				if n := eio.mrt.Buffered(); n > 0 {
+					eio.ResetInput()
+					if !eio.opt_pardon {
+						return fmt.Errorf("MRT: truncated record at the end (%d bytes)", n)
 					}
 				}
-				return eio.mrt.Flush(check)
 			}
 			return nil
 		case err != nil:
+			flush() // NB: keep the complete routes read so far, eg. on a broken download
 			return err
 		}
 

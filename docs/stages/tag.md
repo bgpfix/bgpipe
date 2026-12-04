@@ -29,7 +29,7 @@ directions with `-LR`.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--add` | strings | | Add tags in `key=value` format |
+| `--add` | strings | | Add tags in `key=value` format (key: letters, digits, `_ . : / -`) |
 | `--drop` | strings | | Drop tags by key; use `*` to drop all tags |
 | `--src` | bool | `false` | Add a `SRC` tag with the source stage name |
 

@@ -132,8 +132,10 @@ func (b *Bgpipe) Run() error {
 		return errors.Join(ErrConfig, err)
 	}
 
-	// handle signals
-	go b.handleSignals()
+	// handle signals, until Run returns
+	done := make(chan struct{})
+	defer close(done)
+	go b.handleSignals(done)
 
 	// NB: close the outputs nobody reads now, as later it would race with the pipe
 	if !b.has_lread {
@@ -182,8 +184,11 @@ func (b *Bgpipe) stopStages() {
 	}
 }
 
-// handleSignals listens for OS signals
-func (b *Bgpipe) handleSignals() {
+// StopHardTimeout is the max time to stop after a signal, before exiting anyway
+var StopHardTimeout = 30 * time.Second
+
+// handleSignals listens for OS signals, until done is closed
+func (b *Bgpipe) handleSignals(done <-chan struct{}) {
 	// setup signal channel
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
@@ -196,8 +201,19 @@ func (b *Bgpipe) handleSignals() {
 			return
 		case sig := <-ch:
 			signal.Reset() // NB: reset to default behavior after first signal
+
+			// NB: a stage blocked in a syscall (eg. writing to a stuck pipe) can't be stopped;
+			// arm before logging, as stderr may be stuck too
+			hard := time.AfterFunc(StopHardTimeout, func() {
+				go b.Error().Msgf("could not stop in %s, exiting", StopHardTimeout)
+				time.Sleep(100 * time.Millisecond) // NB: best effort
+				os.Exit(1)
+			})
 			b.Warn().Stringer("signal", sig).Msg("signal received, stopping...")
+
 			b.stopStages() // NB: in order, so each stage drains into the next
+			<-done         // NB: until Run returns, then the hard timeout no longer applies
+			hard.Stop()
 			return
 		}
 	}

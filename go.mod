@@ -7,7 +7,7 @@ godebug multipathtcp=0
 
 require (
 	github.com/VictoriaMetrics/metrics v1.45.0
-	github.com/bgpfix/bgpfix v0.28.0
+	github.com/bgpfix/bgpfix v0.29.1-0.20261204144528-177e53cafd0d
 	github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/gorilla/websocket v1.5.3

@@ -20,11 +20,11 @@ identically on either.
 | MRT type | Subtypes | Source | Support |
 |----------|----------|--------|---------|
 | `BGP4MP` / `BGP4MP_ET` (16, 17) | `MESSAGE`, `MESSAGE_AS4`, `*_LOCAL`, `*_ADDPATH` | update dumps | read + write |
-| `TABLE_DUMP_V2` (13) | `PEER_INDEX_TABLE`, `RIB_IPV4_UNICAST`, `RIB_IPV6_UNICAST` | modern table dumps | read |
+| `TABLE_DUMP_V2` (13) | `PEER_INDEX_TABLE`, `RIB_IPV4_UNICAST`, `RIB_IPV6_UNICAST`, `*_ADDPATH` | modern table dumps | read |
 | `TABLE_DUMP` (12) | `AFI_IPV4`, `AFI_IPV6` | legacy table dumps (older archives) | read |
 
-Records of other types and subtypes (`RIB_GENERIC`, multicast RIBs, ADD-PATH
-RIBs, OSPF, IS-IS) are skipped silently, so a mixed archive still streams the
+Records of other types and subtypes (`RIB_GENERIC`, multicast RIBs, OSPF,
+IS-IS) are skipped silently, so a mixed archive still streams the
 records bgpipe understands.
 
 Writing MRT (via [write](stages/write.md) `--format mrt`) always produces
@@ -38,6 +38,10 @@ Update dumps contain complete BGP messages, so they are replayed as-is. Each
 message carries the session metadata from the MRT record as [tags](tags.md):
 `PEER_AS` and `PEER_IP` (the peer), `LOCAL_AS` and `LOCAL_IP` (the collector),
 and `mrt/interface` (the interface index, when present).
+
+Besides UPDATEs, update dumps record the OPEN, KEEPALIVE, and NOTIFY messages
+of each session; [read](stages/read.md) passes only UPDATEs unless given
+`--type all`. `STATE_CHANGE` records are skipped.
 
 The record subtype determines how the embedded message is decoded: AS4 subtypes
 force 4-byte ASN parsing, ADD-PATH subtypes force Path Identifier parsing. This
@@ -54,6 +58,10 @@ bgpipe converts these into **synthetic UPDATE messages**: the prefix becomes
 NLRI, the entry's attributes become the message attributes, and the peer is
 recorded in tags. The result is a stream that looks exactly like a router
 receiving the full table from every peer at once.
+
+ADD-PATH RIB records (RFC 8050) can hold several paths per peer for one prefix,
+each with its Path Identifier: these become UPDATEs with ADD-PATH NLRI (eg.
+`#36#10.0.10.0/24` in JSON), never bundled with prefixes from plain RIB records.
 
 ### Peer tags
 
@@ -96,7 +104,9 @@ bgpipe -- read rib.20260723.0600.bz2 \
 
 ## Getting the files
 
-Table dumps follow predictable naming, which bgpipe uses for
+The [bgpkit](stages/bgpkit.md) stage finds and streams the files for a given
+time range and collectors, without knowing their URLs. To read files directly,
+note that table dumps follow predictable naming, which bgpipe uses for
 [format detection](#format-detection):
 
 | Source | URL pattern |
@@ -203,17 +213,16 @@ than every peer's copy.
 ### Convert to JSON for analysis
 
 ```bash
-bgpipe -- read rib.20260723.0600.bz2 -- write --type UPDATE rib.json.gz
+bgpipe -- read rib.20260723.0600.bz2 -- write rib.json.gz
 ```
 
 Output compression is chosen from the file name, so large snapshots stay
-manageable. Combine with [grep](stages/grep.md) or `--type` to keep only what
-you need.
+manageable. Combine with [grep](stages/grep.md) to keep only what you need.
 
 ## Limitations
 
 - Table dumps are **read-only**; bgpipe writes update dumps (`BGP4MP_ET`) only.
-- `RIB_GENERIC`, multicast RIBs, and ADD-PATH RIB subtypes are skipped.
+- `RIB_GENERIC` and multicast RIBs (including their ADD-PATH subtypes) are skipped.
 - Synthetic UPDATEs carry no withdrawals -- a snapshot only states what was present.
 - Timestamps come from the MRT record header, so every message from one snapshot
   shares the snapshot time.

@@ -208,6 +208,9 @@ nexthop ~ 0.0.0.0/0            # any next-hop (always matches)
 | `<`, `<=`, `>`, `>=` | **Any hop** ASN satisfies comparison | Specific hop ASN satisfies comparison |
 
 The `~` regex matches against the JSON representation of the AS path (comma-separated ASNs without brackets).
+NB: this is not the Cisco/Juniper AS-path regex dialect: `_` is a literal underscore, so `_13335$` matches nothing,
+and an unanchored ASN also matches longer ones (`13335$` matches AS213335). Delimit each ASN with `,`, `^`, or `$`,
+or better use `aspath == ASN` and `as_origin == ASN` where possible.
 
 Examples:
 
@@ -216,7 +219,8 @@ as_origin == 15169             # originated by AS15169
 as_peer != 64512               # peer is not AS64512
 aspath[1] == 3356              # second hop is AS3356
 aspath[-2] == 3356             # upstream of origin is AS3356
-aspath ~ ",15169,"             # AS15169 appears anywhere in the path
+aspath == 15169                # AS15169 appears anywhere in the path
+aspath ~ ",3356,15169$"        # AS15169 originates via AS3356
 aspath ~ "^15169,"             # path starts with AS15169
 aspath_len > 5                 # reject long paths
 aspath_len == 0                # no AS_PATH (direct peering or incomplete)
@@ -352,7 +356,7 @@ bogon_prefix || bogon_asn      # anything that must not be on the Internet
 | `tag`, `tags`   | `==`, `~`     | Pipeline metadata tags               |
 | `tag[KEY]`      | `==`, `~`     | Specific tag by key name             |
 
-Tags are key-value pairs attached to messages by stages, eg. `PEER_AS` by `ris-live`, or `rov/status` by `rov`: see [Message Tags](tags.md) for the common ones.
+Tags are key-value pairs attached to messages by stages, eg. `PEER_AS` by `ris-live`, or `rov/status` by `rov`: see [Message Tags](tags.md) for the common ones. KEY is written as-is, without quotes: letters, digits and `_ . : / -` only.
 
 Tag filters work on **all message types** (not just UPDATEs).
 

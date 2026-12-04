@@ -17,7 +17,7 @@ func TestReadLastLineWithoutNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runBgpipe(t, "--", "read", in, "--", "write", out)
+	runBgpipe(t, "--", "read", "--type", "all", in, "--", "write", out)
 
 	got, err := os.ReadFile(out)
 	if err != nil {
@@ -36,7 +36,7 @@ func TestReadEndlessLine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := tryBgpipe("--", "read", in, "--", "write", filepath.Join(dir, "out.json")); err == nil {
+	if err := tryBgpipe("--", "read", "--type", "all", in, "--", "write", filepath.Join(dir, "out.json")); err == nil {
 		t.Error("want an error for a 9 MiB line")
 	}
 }
@@ -53,14 +53,14 @@ func TestReadOversizedLinePardon(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := filepath.Join(dir, "x.json")
-	if err := tryBgpipe("--", "read", in, "--", "write", x); err == nil {
+	if err := tryBgpipe("--", "read", "--type", "all", in, "--", "write", x); err == nil {
 		t.Error("want an error for a 9 MiB line")
 	}
 	if got, _ := os.ReadFile(x); strings.Contains(string(got), "KEEPALIVE") {
 		t.Errorf("messages after an oversized line got through: %.200s", got)
 	}
 
-	runBgpipe(t, "--", "read", "--pardon", in, "--", "write", out)
+	runBgpipe(t, "--", "read", "--type", "all", "--pardon", in, "--", "write", out)
 	got, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)

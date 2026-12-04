@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,11 @@ type Read struct {
 
 	decompress string
 
+	// optional hooks for stages built on read, called from Run
+	onPath  func(i int)         // before reading s.paths[i]
+	onMsg   func(*msg.Msg) bool // for each message, false drops it
+	skipBad bool                // warn and skip files that fail, instead of stopping
+
 	mu    sync.Mutex    // guards fh and close (Stop runs concurrently with Run)
 	fh    io.ReadCloser // can be *os.File or http.Response.Body
 	rd    io.Reader
@@ -50,9 +56,14 @@ func NewRead(parent *core.StageBase) core.Stage {
 	o.Args = []string{"path"}
 
 	f := o.Flags
-	f.String("decompress", "auto", "decompress the output (bzip2/gz/zstd/none/auto)")
+	f.String("decompress", "auto", "decompress the input (bzip2/gz/zstd/none/auto)")
 
 	s.eio = extio.NewExtio(parent, extio.MODE_READ, true)
+
+	// NB: only UPDATEs by default, see attach()
+	ft := f.Lookup("type")
+	ft.Usage = "read only messages of given type(s), or all"
+	ft.DefValue = "[UPDATE]"
 	return s
 }
 
@@ -75,6 +86,19 @@ func (s *Read) Attach() error {
 			}
 		}
 	}
+	return s.attach()
+}
+
+// attach is the common part of Attach, after s.paths are set up
+func (s *Read) attach() error {
+	// NB: only UPDATEs by default: recorded OPEN/KEEPALIVE/NOTIFY are rarely useful, and would break a live session
+	switch types := s.K.Strings("type"); {
+	case len(types) == 0:
+		s.K.Set("type", []string{"UPDATE"})
+	case slices.ContainsFunc(types, func(t string) bool { return strings.EqualFold(t, "all") }):
+		s.K.Set("type", []string{})
+	}
+
 	return s.eio.Attach()
 }
 
@@ -225,7 +249,10 @@ func (s *Read) open() error {
 
 func (s *Read) Run() error {
 	for i, p := range s.paths {
-		if i > 0 {
+		if s.onPath != nil {
+			s.onPath(i)
+		}
+		if i > 0 || s.rd == nil { // NB: Prepare opens the first path, unless skipped
 			if s.Ctx.Err() != nil {
 				return nil // stopped
 			}
@@ -235,6 +262,8 @@ func (s *Read) Run() error {
 			if err := s.open(); err != nil {
 				if s.Ctx.Err() != nil {
 					return context.Cause(s.Ctx)
+				} else if s.skip(p, err) {
+					continue
 				}
 				return err
 			}
@@ -242,11 +271,21 @@ func (s *Read) Run() error {
 
 		err := s.eio.ReadStream(s.rd, s.parse)
 		s.closeFile()
-		if err != nil {
+		if err != nil && !s.skip(p, err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// skip returns true iff a failed path p should be skipped
+func (s *Read) skip(p string, err error) bool {
+	if !s.skipBad || s.Ctx.Err() != nil {
+		return false
+	}
+	s.Warn().Err(err).Msgf("skipping %s", p)
+	s.eio.ResetInput()
+	return true
 }
 
 func (s *Read) Stop() error {
@@ -256,16 +295,19 @@ func (s *Read) Stop() error {
 	return nil
 }
 
-// setFile makes fh the current file, unless the stage is already stopping
 // parse parses UPDATEs here, in parallel to the pipe, which then skips them.
 // NB: on error, m is left as-is: the pipe parses it again, and reports the error
 func (s *Read) parse(m *msg.Msg) bool {
+	if s.onMsg != nil && !s.onMsg(m) {
+		return false
+	}
 	if m.Type == msg.UPDATE {
 		m.CopyData().Parse(s.P.Caps)
 	}
 	return true
 }
 
+// setFile makes fh the current file, unless the stage is already stopping
 func (s *Read) setFile(fh io.ReadCloser) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

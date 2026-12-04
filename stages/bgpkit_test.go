@@ -1,0 +1,177 @@
+package stages
+
+import (
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bgpfix/bgpipe/core"
+	"github.com/stretchr/testify/require"
+)
+
+func TestParseTime(t *testing.T) {
+	want := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	for _, v := range []string{
+		"2026-11-20T10:00:00Z",
+		"2026-11-20T11:00:00+01:00",
+		"2026-11-20T10:00Z",
+		"2026-11-20T11:00+01:00",
+		"2026-11-20T10:00:00",
+		"2026-11-20T10:00",
+		"2026-11-20 10:00:00",
+		"2026-11-20 10:00",
+		strconv.FormatInt(want.Unix(), 10),
+	} {
+		got, err := parseTime(v)
+		require.NoError(t, err, v)
+		require.Equal(t, want, got, v)
+	}
+
+	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	for _, v := range []string{"2026-11-20", "20261120"} {
+		got, err := parseTime(v)
+		require.NoError(t, err, v)
+		require.Equal(t, day, got, v)
+	}
+
+	for _, v := range []string{"", "yesterday", "2026-13-01", "10:00"} {
+		_, err := parseTime(v)
+		require.Error(t, err, v)
+	}
+}
+
+func TestBgpkitRange(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	ts := func(h, m int) time.Time { return time.Date(2026, 11, 20, h, m, 0, 0, time.UTC) }
+
+	for _, tc := range []struct {
+		start, end, dur string
+		t0, t1          time.Time
+	}{
+		{"2026-11-20T10:00", "2026-11-20T10:30", "", ts(10, 0), ts(10, 30)},
+		{"2026-11-20T10:00", "", "15m", ts(10, 0), ts(10, 15)},
+		{"2026-11-20T10:00", "", "", ts(10, 0), now},
+		{"", "2026-11-20T10:00", "2h", ts(8, 0), ts(10, 0)},
+		{"", "", "1h", ts(11, 0), now},
+		{"", "", "1d", now.Add(-24 * time.Hour), now},
+	} {
+		t0, t1, err := bgpkitRange(tc.start, tc.end, tc.dur, now)
+		require.NoError(t, err, tc)
+		require.Equal(t, tc.t0, t0, tc)
+		require.Equal(t, tc.t1, t1, tc)
+	}
+
+	for _, tc := range [][3]string{
+		{"", "", ""},                       // nothing
+		{"", "2026-11-20", ""},             // end only
+		{"2026-11-20", "2026-11-21", "1h"}, // too much
+		{"2026-11-21", "2026-11-20", ""},   // backwards
+		{"2026-11-20", "2026-11-20", ""},   // empty
+		{"2026-11-20", "", "-1h"},
+		{"2026-11-20", "", "xd"},
+		{"bad", "", "1h"},
+	} {
+		_, _, err := bgpkitRange(tc[0], tc[1], tc[2], now)
+		require.Error(t, err, tc)
+	}
+}
+
+func TestBgpkitSearch(t *testing.T) {
+	const total = 2500
+	var queries []url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v3/broker/search", r.URL.Path)
+		q := r.URL.Query()
+		queries = append(queries, q)
+		page, _ := strconv.Atoi(q.Get("page"))
+		size, _ := strconv.Atoi(q.Get("page_size"))
+		fmt.Fprintf(w, `{"total":%d,"data":[`, total)
+		for i := (page - 1) * size; i < min(page*size, total); i++ {
+			if i > (page-1)*size {
+				fmt.Fprint(w, ",")
+			}
+			fmt.Fprintf(w, `{"collector_id":"rrc00","data_type":"updates","url":"http://x/%d.gz","rough_size":1}`, i)
+		}
+		fmt.Fprint(w, `],"error":null}`)
+	}))
+	defer srv.Close()
+
+	s := &Bgpkit{
+		Read:   &Read{StageBase: &core.StageBase{Ctx: t.Context(), B: &core.Bgpipe{}}},
+		broker: srv.URL + "/v3/broker",
+		query:  url.Values{"collector_id": {"rrc00"}},
+	}
+	items, err := s.search()
+	require.NoError(t, err)
+	require.Len(t, items, total)
+	require.Equal(t, "http://x/2499.gz", items[total-1].URL)
+	require.Len(t, queries, 3)
+	require.Equal(t, "rrc00", queries[2].Get("collector_id"))
+	require.Equal(t, "3", queries[2].Get("page"))
+
+	// broker errors are reported
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"success":false,"error":{"message":"page_size too big"}}`)
+	})
+	_, err = s.search()
+	require.ErrorContains(t, err, "page_size too big")
+}
+
+// a broken download mid-RIB keeps the routes read so far, and the stream goes on
+func TestBgpkitBrokenRib(t *testing.T) {
+	mrt := func(sub byte, body []byte) []byte {
+		return append([]byte{0x69, 0, 0, 0, 0, 13, 0, sub, 0, 0, 0, byte(len(body))}, body...)
+	}
+	peers := []byte{10, 0, 0, 1, 0, 0, 0, 1, 2, 10, 0, 0, 2, 192, 0, 2, 2, 0, 0, 0xfd, 0xe9}
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 1, 0, 0, 0xfd, 0xe9, 0x40, 3, 4, 192, 0, 2, 2}
+	rib := func(seq, pfx byte) []byte {
+		b := []byte{0, 0, 0, seq, 8, pfx, 0, 1, 0, 0, 0x69, 0, 0, 0, 0, byte(len(attrs))}
+		return mrt(2, append(b, attrs...)) // RIB_IPV4_UNICAST
+	}
+	gz := func(data []byte) []byte {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		zw.Write(data)
+		zw.Close()
+		return b.Bytes()
+	}
+	broken := gz(slices.Concat(mrt(1, peers), rib(0, 10), rib(1, 11)))
+	broken = broken[:len(broken)-4] // NB: cut the gzip trailer: all data, then an error
+	good := gz(slices.Concat(mrt(1, peers), rib(0, 12)))
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/broker/search":
+			fmt.Fprintf(w, `{"total":2,"data":[{"collector_id":"rrc00","data_type":"rib","url":"%s/1.gz"},{"collector_id":"rrc00","data_type":"rib","url":"%s/2.gz"}]}`, srv.URL, srv.URL)
+		case "/1.gz":
+			w.Write(broken)
+		case "/2.gz":
+			w.Write(good)
+		}
+	}))
+	defer srv.Close()
+
+	out := filepath.Join(t.TempDir(), "out.json")
+	runBgpipe(t, "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-D", "rib", "-t", "2025-10-27", "-d", "1d", "--", "write", out)
+	buf, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"reach":["10.0.0.0/8","11.0.0.0/8"]`, `"reach":["12.0.0.0/8"]`} {
+		if !strings.Contains(string(buf), want) {
+			t.Errorf("no %s in %s", want, buf)
+		}
+	}
+}

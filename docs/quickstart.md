@@ -63,6 +63,7 @@ Options:
 
 Supported stages (run <stage> -h to get its help)
   aspa                   validate AS paths using RPKI ASPA
+  bgpkit                 stream historical RIPE RIS and RouteViews data for a time range
   bmp                    collect or export a BMP feed (RFC 7854) over TCP
   connect                connect to a BGP endpoint over TCP
   drop                   drop messages that match a filter

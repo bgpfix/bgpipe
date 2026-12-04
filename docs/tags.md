@@ -14,6 +14,9 @@ matched in [filters](filters.md#tags) with `tag[KEY]`.
   their headers).
 - **Lowercase keys** are all other tags, by convention `stage/name` for tags
   set by a stage (eg. `rov/status`), and anything else for your own tags.
+- Keys use only letters, digits and `_ . : / -`, so they never need quoting or
+  escaping in JSON or [filters](filters.md#tags); a tag with any other key is
+  ignored, and the [tag](stages/tag.md) stage rejects it.
 - An empty value means no tag.
 
 Internally, the well-known tags are kept as typed values (eg. `PEER_IP` as an
@@ -24,12 +27,12 @@ invalid value (eg. `PEER_AS` of `abc`) is dropped.
 
 | Tag | Description | Set by |
 |-----|-------------|--------|
-| `PEER_IP` | IP address of the BGP peer | [read](stages/read.md) (MRT), [bmp](stages/bmp.md), [ris-live](stages/ris-live.md), [rv-live](stages/rv-live.md) |
-| `PEER_AS` | AS number of the BGP peer | read (MRT), bmp, ris-live, rv-live |
+| `PEER_IP` | IP address of the BGP peer | [read](stages/read.md) (MRT), [bgpkit](stages/bgpkit.md), [bmp](stages/bmp.md), [ris-live](stages/ris-live.md), [rv-live](stages/rv-live.md) |
+| `PEER_AS` | AS number of the BGP peer | read (MRT), bgpkit, bmp, ris-live, rv-live |
 | `PEER_ID` | BGP Identifier of the peer | bmp |
-| `LOCAL_IP` | Local (collector) IP address of the BGP session | read (MRT update dumps) |
-| `LOCAL_AS` | Local (collector) AS number of the BGP session | read (MRT update dumps) |
-| `COLLECTOR` | Route collector name (eg. `rrc01`, `linx`) | ris-live, rv-live, bmp (OpenBMP) |
+| `LOCAL_IP` | Local (collector) IP address of the BGP session | read (MRT update dumps), bgpkit (update dumps) |
+| `LOCAL_AS` | Local (collector) AS number of the BGP session | read (MRT update dumps), bgpkit (update dumps) |
+| `COLLECTOR` | Route collector name (eg. `rrc01`, `linx`) | bgpkit, ris-live, rv-live, bmp (OpenBMP) |
 | `ROUTER` | BMP router: its sysName, or IP address | bmp |
 | `SRC` | Name of the stage the message came from | [tag --src](stages/tag.md) |
 
