@@ -50,14 +50,17 @@ func TestReadTypes(t *testing.T) {
 	}
 }
 
+// mrtKeepalive returns a BGP4MP record with a KEEPALIVE, and given AF (1 = valid)
+func mrtKeepalive(af byte) []byte {
+	body := []byte{0xfd, 0xe9, 0xfd, 0xea, 0, 0, 0, af, 192, 0, 2, 1, 192, 0, 2, 2}
+	body = append(body, bytes.Repeat([]byte{0xff}, 16)...)
+	body = append(body, 0, 19, 4) // KEEPALIVE
+	return append([]byte{0x69, 0, 0, 0, 0, 16, 0, 1, 0, 0, 0, byte(len(body))}, body...)
+}
+
 // read --pardon skips a bad MRT record, and reads the rest of the file
 func TestReadMrtPardon(t *testing.T) {
-	rec := func(af byte) []byte {
-		body := []byte{0xfd, 0xe9, 0xfd, 0xea, 0, 0, 0, af, 192, 0, 2, 1, 192, 0, 2, 2}
-		body = append(body, bytes.Repeat([]byte{0xff}, 16)...)
-		body = append(body, 0, 19, 4) // KEEPALIVE
-		return append([]byte{0x69, 0, 0, 0, 0, 16, 0, 1, 0, 0, 0, byte(len(body))}, body...)
-	}
+	rec := mrtKeepalive
 	dir := t.TempDir()
 	in, out := filepath.Join(dir, "in.mrt"), filepath.Join(dir, "out.json")
 	if err := os.WriteFile(in, slices.Concat(rec(1), rec(7), rec(1)), 0644); err != nil {
@@ -74,5 +77,30 @@ func TestReadMrtPardon(t *testing.T) {
 	}
 	if n := strings.Count(string(buf), "KEEPALIVE"); n != 2 {
 		t.Errorf("got %d messages, want 2:\n%s", n, buf)
+	}
+}
+
+// a truncated MRT record at the end of a file is an error, and never garbles the next file
+func TestReadMrtTruncated(t *testing.T) {
+	dir := t.TempDir()
+	bad, good, out := filepath.Join(dir, "bad.mrt"), filepath.Join(dir, "good.mrt"), filepath.Join(dir, "out.json")
+	rec := mrtKeepalive(1)
+	if err := os.WriteFile(bad, slices.Concat(rec, rec[:20]), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(good, slices.Concat(rec, rec), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tryBgpipe("--", "read", "--type", "all", bad, "--", "write", out); err == nil {
+		t.Error("want an error without --pardon")
+	}
+	runBgpipe(t, "--", "read", "--type", "all", "--pardon", "-A", bad, good, "--", "write", out)
+	buf, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(buf), "KEEPALIVE"); n != 3 {
+		t.Errorf("got %d messages, want 3:\n%s", n, buf)
 	}
 }

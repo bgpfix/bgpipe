@@ -709,7 +709,17 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 						return eio.checkMsg(m) && cb(m)
 					}
 				}
-				return eio.mrt.Flush(check)
+				if err := eio.mrt.Flush(check); err != nil {
+					return err
+				}
+
+				// NB: a truncated record must not glue onto the next input
+				if n := eio.mrt.Buffered(); n > 0 {
+					eio.ResetInput()
+					if !eio.opt_pardon {
+						return fmt.Errorf("MRT: truncated record at the end (%d bytes)", n)
+					}
+				}
 			}
 			return nil
 		case err != nil:
