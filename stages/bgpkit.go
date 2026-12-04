@@ -78,8 +78,8 @@ func (s *Bgpkit) Attach() error {
 
 	// broker query
 	q := url.Values{}
-	q.Set("ts_start", s.start.Format(time.RFC3339))
-	q.Set("ts_end", s.end.Format(time.RFC3339))
+	q.Set("ts_start", s.start.Format(time.RFC3339Nano))
+	q.Set("ts_end", s.end.Format(time.RFC3339Nano))
 	if v := k.Strings("collector"); len(v) > 0 {
 		var ids []string
 		for _, c := range v {
