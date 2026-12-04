@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bgpfix/bgpfix/bmp"
 	"github.com/bgpfix/bgpfix/exa"
@@ -199,8 +200,9 @@ func (eio *Extio) DetectSample(br *bufio.Reader) (success bool) {
 		}
 	}()
 
-	// looks like JSON?
-	if buf[0] == '[' || buf[0] == '{' {
+	// looks like JSON? NB: MRT can start with '[' too (2018 timestamps), but text never has NUL
+	buf, _ = br.Peek(mrt.HEADLEN) // NB: may be shorter, eg. a tiny JSON file
+	if (buf[0] == '[' || buf[0] == '{') && bytes.IndexByte(buf, 0) < 0 {
 		// default JSON
 		return true
 	}
@@ -506,8 +508,8 @@ func (eio *Extio) ReadSingle(buf []byte, cb pipe.CallbackFunc) (read_err error) 
 	if read_err != nil {
 		if eio.opt_pardon {
 			read_err = nil
-		} else if eio.opt_raw {
-			eio.Err(read_err).Hex("input", buf[:min(len(buf), 1000)]).Msg("input read single error")
+		} else if eio.opt_raw || !utf8.Valid(buf) { // NB: eg. binary data read as text
+			eio.Err(read_err).Hex("input", buf[:min(len(buf), 100)]).Msg("input read single error")
 		} else {
 			eio.Err(read_err).Bytes("input", buf[:min(len(buf), 1000)]).Msg("input read single error")
 		}
