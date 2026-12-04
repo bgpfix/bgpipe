@@ -1,11 +1,17 @@
 package stages
 
 import (
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,4 +126,52 @@ func TestBgpkitSearch(t *testing.T) {
 	})
 	_, err = s.search()
 	require.ErrorContains(t, err, "page_size too big")
+}
+
+// a broken download mid-RIB keeps the routes read so far, and the stream goes on
+func TestBgpkitBrokenRib(t *testing.T) {
+	mrt := func(sub byte, body []byte) []byte {
+		return append([]byte{0x69, 0, 0, 0, 0, 13, 0, sub, 0, 0, 0, byte(len(body))}, body...)
+	}
+	peers := []byte{10, 0, 0, 1, 0, 0, 0, 1, 2, 10, 0, 0, 2, 192, 0, 2, 2, 0, 0, 0xfd, 0xe9}
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 1, 0, 0, 0xfd, 0xe9, 0x40, 3, 4, 192, 0, 2, 2}
+	rib := func(seq, pfx byte) []byte {
+		b := []byte{0, 0, 0, seq, 8, pfx, 0, 1, 0, 0, 0x69, 0, 0, 0, 0, byte(len(attrs))}
+		return mrt(2, append(b, attrs...)) // RIB_IPV4_UNICAST
+	}
+	gz := func(data []byte) []byte {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		zw.Write(data)
+		zw.Close()
+		return b.Bytes()
+	}
+	broken := gz(slices.Concat(mrt(1, peers), rib(0, 10), rib(1, 11)))
+	broken = broken[:len(broken)-4] // NB: cut the gzip trailer: all data, then an error
+	good := gz(slices.Concat(mrt(1, peers), rib(0, 12)))
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/broker/search":
+			fmt.Fprintf(w, `{"total":2,"data":[{"collector_id":"rrc00","data_type":"rib","url":"%s/1.gz"},{"collector_id":"rrc00","data_type":"rib","url":"%s/2.gz"}]}`, srv.URL, srv.URL)
+		case "/1.gz":
+			w.Write(broken)
+		case "/2.gz":
+			w.Write(good)
+		}
+	}))
+	defer srv.Close()
+
+	out := filepath.Join(t.TempDir(), "out.json")
+	runBgpipe(t, "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-D", "rib", "-t", "2025-10-27", "-d", "1d", "--", "write", out)
+	buf, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"reach":["10.0.0.0/8","11.0.0.0/8"]`, `"reach":["12.0.0.0/8"]`} {
+		if !strings.Contains(string(buf), want) {
+			t.Errorf("no %s in %s", want, buf)
+		}
+	}
 }

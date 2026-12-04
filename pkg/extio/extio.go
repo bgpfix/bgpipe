@@ -682,6 +682,20 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 		}
 	}()
 
+	// flush emits pending aggregated messages (MRT table dumps)
+	flush := func() error {
+		if !eio.opt_mrt || eio.mrt == nil {
+			return nil
+		}
+		check := eio.checkMsg
+		if cb != nil {
+			check = func(m *msg.Msg) bool {
+				return eio.checkMsg(m) && cb(m)
+			}
+		}
+		return eio.mrt.Flush(check)
+	}
+
 	buf := make([]byte, 64*1024)
 	for {
 		// block on read, try parsing
@@ -693,6 +707,9 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 		// should stop here?
 		switch {
 		case read_err != nil:
+			if !errors.Is(read_err, pipe.ErrInClosed) {
+				flush() // NB: keep the complete routes read so far
+			}
 			return read_err
 		case err == io.EOF:
 			// NB: the last line may lack the newline; don't lose it, nor glue it to the next input
@@ -701,19 +718,12 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 					return err
 				}
 			}
-			// emit pending aggregated messages (MRT table dumps)
-			if eio.opt_mrt && eio.mrt != nil {
-				check := eio.checkMsg
-				if cb != nil {
-					check = func(m *msg.Msg) bool {
-						return eio.checkMsg(m) && cb(m)
-					}
-				}
-				if err := eio.mrt.Flush(check); err != nil {
-					return err
-				}
+			if err := flush(); err != nil {
+				return err
+			}
 
-				// NB: a truncated record must not glue onto the next input
+			// NB: a truncated MRT record must not glue onto the next input
+			if eio.opt_mrt && eio.mrt != nil {
 				if n := eio.mrt.Buffered(); n > 0 {
 					eio.ResetInput()
 					if !eio.opt_pardon {
@@ -723,6 +733,7 @@ func (eio *Extio) ReadStream(rd io.Reader, cb pipe.CallbackFunc) (read_err error
 			}
 			return nil
 		case err != nil:
+			flush() // NB: keep the complete routes read so far, eg. on a broken download
 			return err
 		}
 
