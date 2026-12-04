@@ -14,6 +14,9 @@ matched in [filters](filters.md#tags) with `tag[KEY]`.
   their headers).
 - **Lowercase keys** are all other tags, by convention `stage/name` for tags
   set by a stage (eg. `rov/status`), and anything else for your own tags.
+- Keys use only letters, digits and `_ . : / -`, so they never need quoting or
+  escaping in JSON or [filters](filters.md#tags); a tag with any other key is
+  ignored, and the [tag](stages/tag.md) stage rejects it.
 - An empty value means no tag.
 
 Internally, the well-known tags are kept as typed values (eg. `PEER_IP` as an

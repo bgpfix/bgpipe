@@ -134,7 +134,8 @@ be counted in its metrics nor tagged.
 ### Tags
 
 When `--tag` is enabled (default), each prefix gets a per-prefix tag
-(`rov/<prefix>`) and the message gets an overall `rov/status` tag.
+(`rov/<prefix>`, eg. `rov/192.0.2.0/24`, never with an ADD-PATH Path ID) and
+the message gets an overall `rov/status` tag.
 These can be used in downstream [filters](../filters.md).
 
 ## Options
