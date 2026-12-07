@@ -220,7 +220,7 @@ as_peer != 64512               # peer is not AS64512
 aspath[1] == 3356              # second hop is AS3356
 aspath[-2] == 3356             # upstream of origin is AS3356
 aspath == 15169                # AS15169 appears anywhere in the path
-aspath ~ ",3356,15169$"        # AS15169 originates via AS3356
+aspath ~ "(^|,)3356,15169$"    # AS15169 originates via AS3356
 aspath ~ "^15169,"             # path starts with AS15169
 aspath_len > 5                 # reject long paths
 aspath_len == 0                # no AS_PATH (direct peering or incomplete)
