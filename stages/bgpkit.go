@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +60,11 @@ func NewBgpkit(parent *core.StageBase) core.Stage {
 	// NB: all broker files are compressed MRT, named after their compression
 	f.MarkHidden("format")
 	f.MarkHidden("decompress")
+
+	// NB: only UPDATEs by default, see Attach()
+	ft := f.Lookup("type")
+	ft.Usage = "read only messages of given type(s), or all"
+	ft.DefValue = "[UPDATE]"
 
 	s.onPath = s.nextFile
 	s.onMsg = s.check
@@ -117,6 +123,14 @@ func (s *Bgpkit) Attach() error {
 
 	k.Set("format", "mrt")
 	k.Set("decompress", "auto")
+
+	// NB: the OPEN/KEEPALIVE/NOTIFY in archives belong to collector sessions, and would break a live one
+	switch types := k.Strings("type"); {
+	case len(types) == 0:
+		k.Set("type", []string{"UPDATE"})
+	case slices.ContainsFunc(types, func(t string) bool { return strings.EqualFold(t, "all") }):
+		k.Set("type", []string{})
+	}
 
 	// NB: apply --no-time and --no-tags in check(), after trimming to the time range
 	s.notime, s.notags = k.Bool("no-time"), k.Bool("no-tags")

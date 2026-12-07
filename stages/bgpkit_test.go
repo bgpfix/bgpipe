@@ -175,3 +175,41 @@ func TestBgpkitBrokenRib(t *testing.T) {
 		}
 	}
 }
+
+// bgpkit passes only UPDATEs by default, everything with --type all
+func TestBgpkitTypes(t *testing.T) {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	zw.Write(slices.Concat(mrtKeepalive(1), mrtKeepalive(1))) // NB: at 2025-10-27T23:28Z
+	zw.Close()
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/broker/search":
+			fmt.Fprintf(w, `{"total":1,"data":[{"collector_id":"rrc00","data_type":"updates","url":"%s/1.gz"}]}`, srv.URL)
+		case "/1.gz":
+			w.Write(b.Bytes())
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{nil, 0},
+		{[]string{"--type", "all"}, 2},
+		{[]string{"--type", "KEEPALIVE"}, 2},
+	} {
+		out := filepath.Join(dir, "out.json")
+		os.Remove(out)
+		args := append([]string{"--", "bgpkit", "--broker", srv.URL + "/v3/broker", "-t", "2025-10-27", "-d", "1d"}, tc.args...)
+		runBgpipe(t, append(args, "--", "write", "--format", "json", out)...)
+		buf, _ := os.ReadFile(out)
+		if n := strings.Count(string(buf), "KEEPALIVE"); n != tc.want {
+			t.Errorf("%v: got %d KEEPALIVEs, want %d", tc.args, n, tc.want)
+		}
+	}
+}

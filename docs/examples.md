@@ -108,12 +108,12 @@ See [connect's transparent mode](stages/connect.md#transparent-mode) for how the
 
 Stages: [speaker](stages/speaker.md), [read](stages/read.md), [listen](stages/listen.md)
 
-Listen for new connections on TCP port 179. Configure an active BGP speaker for `AS65055` that streams a given MRT file when the BGP session is established. This example demonstrates how to replay historical BGP data in a live BGP session, which can be useful for testing and analysis. Once the session is established, `read` sends only the UPDATEs from the file: the OPEN, NOTIFY, and KEEPALIVE messages recorded in a collector dump belong to other sessions, and would make the router close this one.
+Listen for new connections on TCP port 179. Configure an active BGP speaker for `AS65055` that streams a given MRT file when the BGP session is established. This example demonstrates how to replay historical BGP data in a live BGP session, which can be useful for testing and analysis. `--type UPDATE` sends only the UPDATEs from the file: the OPEN, NOTIFY, and KEEPALIVE messages recorded in a collector dump belong to other sessions, and would make the router close this one.
 
 ```bash
 bgpipe \
   -- speaker --active --asn 65055 \
-  -- read --wait ESTABLISHED updates.20230301.0000.bz2 \
+  -- read --wait ESTABLISHED --type UPDATE updates.20230301.0000.bz2 \
   -- listen :179
 ```
 

@@ -40,8 +40,9 @@ message carries the session metadata from the MRT record as [tags](tags.md):
 and `mrt/interface` (the interface index, when present).
 
 Besides UPDATEs, update dumps record the OPEN, KEEPALIVE, and NOTIFY messages
-of each session; [read](stages/read.md) passes only UPDATEs unless given
-`--type all`. `STATE_CHANGE` records are skipped.
+of each session: use `--type UPDATE` in [read](stages/read.md) to drop them
+(eg. when replaying into a live session; [bgpkit](stages/bgpkit.md) does this by
+default). `STATE_CHANGE` records are skipped.
 
 The record subtype determines how the embedded message is decoded: AS4 subtypes
 force 4-byte ASN parsing, ADD-PATH subtypes force Path Identifier parsing. This

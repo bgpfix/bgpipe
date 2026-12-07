@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,11 +58,6 @@ func NewRead(parent *core.StageBase) core.Stage {
 	f.String("decompress", "auto", "decompress the input (bzip2/gz/zstd/none/auto)")
 
 	s.eio = extio.NewExtio(parent, extio.MODE_READ, true)
-
-	// NB: only UPDATEs by default, see attach()
-	ft := f.Lookup("type")
-	ft.Usage = "read only messages of given type(s), or all"
-	ft.DefValue = "[UPDATE]"
 	return s
 }
 
@@ -91,14 +85,6 @@ func (s *Read) Attach() error {
 
 // attach is the common part of Attach, after s.paths are set up
 func (s *Read) attach() error {
-	// NB: only UPDATEs by default: recorded OPEN/KEEPALIVE/NOTIFY are rarely useful, and would break a live session
-	switch types := s.K.Strings("type"); {
-	case len(types) == 0:
-		s.K.Set("type", []string{"UPDATE"})
-	case slices.ContainsFunc(types, func(t string) bool { return strings.EqualFold(t, "all") }):
-		s.K.Set("type", []string{})
-	}
-
 	return s.eio.Attach()
 }
 

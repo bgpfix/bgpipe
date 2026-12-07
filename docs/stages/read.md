@@ -42,12 +42,10 @@ one, eg. still being written, garbles the start of the next one and stops the
 stage with an error), and local files are checked for existence before
 anything is read.
 
-By default, the stage reads only UPDATE messages. The OPEN, KEEPALIVE, and
-NOTIFY messages recorded in a file belong to other BGP sessions: they rarely
-matter for analysis, and a live peer would close the session on the first of
-them (eg. when replaying into [connect](connect.md) or [listen](listen.md)).
-Use `--type all` to read all messages, eg. to convert a whole session capture
-to another format, or `--type` with a list of types.
+The stage reads all messages in a file. When replaying a file into a live
+BGP session ([connect](connect.md) or [listen](listen.md)), use `--type UPDATE`:
+the OPEN, KEEPALIVE, and NOTIFY messages recorded in a file belong to other
+sessions, and the peer would close the live one on the first of them.
 
 ## Options
 
@@ -55,7 +53,7 @@ to another format, or `--type` with a list of types.
 |--------|------|---------|-------------|
 | `--decompress` | string | `auto` | Decompression: `auto`, `gz`, `bzip2`, `zstd`, or `none` |
 | `--format` | string | `auto` | Data format: `json`, `raw`, `mrt`, `exa`, `bmp`, `obmp`, or `auto` |
-| `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
+| `--type` | strings | | Read only messages of given type(s) |
 | `--skip` | strings | | Skip messages of given type(s) |
 | `--pardon` | bool | `false` | Ignore input parsing errors |
 | `--no-seq` | bool | `false` | Overwrite input sequence numbers |
@@ -88,10 +86,13 @@ Convert MRT to JSON:
 bgpipe -- read updates.mrt.gz -- write output.json
 ```
 
-Convert a whole session capture, with its OPEN, KEEPALIVE, and NOTIFY messages:
+Replay the UPDATEs from an MRT file into a live BGP session:
 
 ```bash
-bgpipe -- read --type all session.json -- write session.mrt
+bgpipe \
+  -- speaker --active --asn 65055 \
+  -- read --wait ESTABLISHED --type UPDATE updates.mrt.gz \
+  -- connect 192.0.2.1
 ```
 
 Stream a RouteViews RIB snapshot as BGP UPDATEs:

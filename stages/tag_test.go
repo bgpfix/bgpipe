@@ -16,7 +16,7 @@ func TestTagDropMany(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runBgpipe(t, "--", "read", "--type", "all", in, "--", "tag", "--drop", "A,B", "--", "write", out)
+	runBgpipe(t, "--", "read", in, "--", "tag", "--drop", "A,B", "--", "write", out)
 
 	got, err := os.ReadFile(out)
 	if err != nil {

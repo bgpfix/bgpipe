@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// read passes only UPDATEs by default, everything with --type all
+// read passes all messages by default, or only given --type
 func TestReadTypes(t *testing.T) {
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in.json")
@@ -24,10 +24,9 @@ func TestReadTypes(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "UPDATE"},
-		{[]string{"--type", "all"}, "KEEPALIVE,UPDATE"},
-		{[]string{"--type", "ALL", "--skip", "UPDATE"}, "KEEPALIVE"},
-		{[]string{"--type", "KEEPALIVE"}, "KEEPALIVE"},
+		{nil, "KEEPALIVE,UPDATE"},
+		{[]string{"--type", "UPDATE"}, "UPDATE"},
+		{[]string{"--skip", "UPDATE"}, "KEEPALIVE"},
 	} {
 		out := filepath.Join(dir, "out.json")
 		os.Remove(out)
@@ -67,10 +66,10 @@ func TestReadMrtPardon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := tryBgpipe("--", "read", "--type", "all", in, "--", "write", out); err == nil {
+	if err := tryBgpipe("--", "read", in, "--", "write", out); err == nil {
 		t.Error("want an error without --pardon")
 	}
-	runBgpipe(t, "--", "read", "--type", "all", "--pardon", in, "--", "write", out)
+	runBgpipe(t, "--", "read", "--pardon", in, "--", "write", out)
 	buf, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
@@ -92,10 +91,10 @@ func TestReadMrtTruncated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := tryBgpipe("--", "read", "--type", "all", bad, "--", "write", out); err == nil {
+	if err := tryBgpipe("--", "read", bad, "--", "write", out); err == nil {
 		t.Error("want an error without --pardon")
 	}
-	runBgpipe(t, "--", "read", "--type", "all", "--pardon", "-A", bad, good, "--", "write", out)
+	runBgpipe(t, "--", "read", "--pardon", "-A", bad, good, "--", "write", out)
 	buf, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
