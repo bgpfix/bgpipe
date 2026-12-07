@@ -92,6 +92,10 @@ func NewBgpipe(version string, repo ...map[string]NewStage) *Bgpipe {
 
 // Run configures and runs the bgpipe
 func (b *Bgpipe) Run() error {
+	// NB: closed last, so the hard timeout after a signal covers all cleanup below
+	done := make(chan struct{})
+	defer close(done)
+
 	// NB: covers the standalone --pprof server, started already in Configure
 	defer b.stopHTTP()
 
@@ -135,8 +139,6 @@ func (b *Bgpipe) Run() error {
 	}
 
 	// handle signals, until Run returns
-	done := make(chan struct{})
-	defer close(done)
 	go b.handleSignals(done)
 
 	// NB: close the outputs nobody reads now, as later it would race with the pipe
