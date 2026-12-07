@@ -266,7 +266,7 @@ func (s *Read) Run() error {
 
 // skip returns true iff a failed path p should be skipped
 func (s *Read) skip(p string, err error) bool {
-	if !s.skipBad || s.Ctx.Err() != nil {
+	if !s.skipBad || s.Ctx.Err() != nil || errors.Is(err, core.ErrStageStopped) {
 		return false
 	}
 	s.Warn().Err(err).Msgf("skipping %s", p)

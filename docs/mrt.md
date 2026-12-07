@@ -41,8 +41,8 @@ and `mrt/interface` (the interface index, when present).
 
 Besides UPDATEs, update dumps record the OPEN, KEEPALIVE, and NOTIFY messages
 of each session: use `--type UPDATE` in [read](stages/read.md) to drop them
-(eg. when replaying into a live session; [bgpkit](stages/bgpkit.md) does this by
-default). `STATE_CHANGE` records are skipped.
+(eg. when replaying into a live session; [bgpkit](stages/bgpkit.md) and
+[bgpstream](stages/bgpstream.md) do this by default). `STATE_CHANGE` records are skipped.
 
 The record subtype determines how the embedded message is decoded: AS4 subtypes
 force 4-byte ASN parsing, ADD-PATH subtypes force Path Identifier parsing. This
@@ -105,8 +105,9 @@ bgpipe -- read rib.20260723.0600.bz2 \
 
 ## Getting the files
 
-The [bgpkit](stages/bgpkit.md) stage finds and streams the files for a given
-time range and collectors, without knowing their URLs. To read files directly,
+The [bgpkit](stages/bgpkit.md) and [bgpstream](stages/bgpstream.md) stages
+find and stream the files for a given time range and collectors, without
+knowing their URLs. To read files directly,
 note that table dumps follow predictable naming, which bgpipe uses for
 [format detection](#format-detection):
 

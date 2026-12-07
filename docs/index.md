@@ -22,6 +22,7 @@ Started in 2023 as part of a [research project](https://dl.acm.org/doi/10.1145/3
     <a href="stages/ris-live/">ris-live</a>
     <a href="stages/rv-live/">rv-live</a>
     <a href="stages/bgpkit/">bgpkit</a>
+    <a href="stages/bgpstream/">bgpstream</a>
     <a href="stages/bmp/">bmp</a>
   </div>
   <div class="flow-arrow"></div>

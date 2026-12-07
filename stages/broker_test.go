@@ -50,7 +50,7 @@ func TestParseTime(t *testing.T) {
 	}
 }
 
-func TestBgpkitRange(t *testing.T) {
+func TestBrokerRange(t *testing.T) {
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	ts := func(h, m int) time.Time { return time.Date(2026, 11, 20, h, m, 0, 0, time.UTC) }
 
@@ -65,7 +65,7 @@ func TestBgpkitRange(t *testing.T) {
 		{"", "", "1h", ts(11, 0), now},
 		{"", "", "1d", now.Add(-24 * time.Hour), now},
 	} {
-		t0, t1, err := bgpkitRange(tc.start, tc.end, tc.dur, now)
+		t0, t1, err := brokerRange(tc.start, tc.end, tc.dur, now)
 		require.NoError(t, err, tc)
 		require.Equal(t, tc.t0, t0, tc)
 		require.Equal(t, tc.t1, t1, tc)
@@ -81,7 +81,7 @@ func TestBgpkitRange(t *testing.T) {
 		{"2026-11-20", "", "xd"},
 		{"bad", "", "1h"},
 	} {
-		_, _, err := bgpkitRange(tc[0], tc[1], tc[2], now)
+		_, _, err := brokerRange(tc[0], tc[1], tc[2], now)
 		require.Error(t, err, tc)
 	}
 }
@@ -100,24 +100,25 @@ func TestBgpkitSearch(t *testing.T) {
 			if i > (page-1)*size {
 				fmt.Fprint(w, ",")
 			}
-			fmt.Fprintf(w, `{"collector_id":"rrc00","data_type":"updates","url":"http://x/%d.gz","rough_size":1}`, i)
+			fmt.Fprintf(w, `{"ts_start":"2026-12-06T00:00:00","ts_end":"2026-12-06T00:05:00","collector_id":"rrc00","data_type":"updates","url":"http://x/%d.gz","rough_size":1}`, i)
 		}
 		fmt.Fprint(w, `],"error":null}`)
 	}))
 	defer srv.Close()
 
-	s := &Bgpkit{
-		Read:   &Read{StageBase: &core.StageBase{Ctx: t.Context(), B: &core.Bgpipe{}}},
-		broker: srv.URL + "/v3/broker",
-		query:  url.Values{"collector_id": {"rrc00"}},
-	}
-	items, err := s.search()
+	s := testBroker(t, "bgpkit", srv.URL+"/v3/broker")
+	s.collectors, s.project, s.dumpType = []string{"rrc00", "route-views.linx"}, "rv", "rib"
+	files, err := s.search()
 	require.NoError(t, err)
-	require.Len(t, items, total)
-	require.Equal(t, "http://x/2499.gz", items[total-1].URL)
+	require.Len(t, files, total)
+	require.Equal(t, brokerFile{URL: "http://x/2499.gz", Collector: "rrc00", Start: time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC),
+		End: time.Date(2026, 12, 6, 0, 5, 0, 0, time.UTC), Size: 1}, files[total-1])
 	require.Len(t, queries, 3)
-	require.Equal(t, "rrc00", queries[2].Get("collector_id"))
-	require.Equal(t, "3", queries[2].Get("page"))
+	q := queries[2]
+	require.Equal(t, "rrc00,route-views.linx", q.Get("collector_id"))
+	require.Equal(t, "routeviews", q.Get("project"))
+	require.Equal(t, "rib", q.Get("data_type"))
+	require.Equal(t, "3", q.Get("page"))
 
 	// broker errors are reported
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +127,83 @@ func TestBgpkitSearch(t *testing.T) {
 	})
 	_, err = s.search()
 	require.ErrorContains(t, err, "page_size too big")
+}
+
+// the BGPStream broker answers in time windows
+func TestBgpstreamSearch(t *testing.T) {
+	var queries []url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v2/data", r.URL.Path)
+		q := r.URL.Query()
+		queries = append(queries, q)
+		fmt.Fprint(w, `{"error":null,"data":{"resources":[`)
+		switch q.Get("minInitialTime") {
+		case "":
+			fmt.Fprint(w, `{"url":"http://x/1.gz","format":"mrt","transport":"file","collector":"rrc00","type":"ribs","initialTime":1000,"duration":120},`+
+				`{"url":"http://x/2.gz","format":"mrt","transport":"file","collector":"rrc00","type":"updates","initialTime":1000,"duration":300}`)
+		case "1300":
+			fmt.Fprint(w, `{"url":"kafka://x","format":"bmp","transport":"kafka","collector":"x","type":"updates","initialTime":1300,"duration":300},`+
+				`{"url":"http://x/3.gz","format":"mrt","transport":"file","collector":"rrc00","type":"updates","initialTime":1300,"duration":300}`)
+		}
+		fmt.Fprint(w, `]}}`)
+	}))
+	defer srv.Close()
+
+	s := testBroker(t, "bgpstream", srv.URL+"/v2")
+	s.start, s.end = time.Unix(1000, 0), time.Unix(5000, 500)
+	s.collectors, s.dumpType = []string{"rrc00", "linx", "route-views.linx"}, "updates"
+	files, err := s.search()
+	require.NoError(t, err)
+	require.Len(t, files, 3)
+	require.True(t, files[0].Rib)
+	require.Equal(t, time.Unix(1600, 0).UTC(), files[2].End)
+	require.Len(t, queries, 3)
+	q := queries[0]
+	require.Equal(t, "1000,5001", q.Get("intervals[]"))
+	require.Equal(t, []string{"rrc00", "linx", "route-views.linx"}, q["collectors[]"])
+	require.Equal(t, []string{"ris", "routeviews"}, q["projects[]"])
+	require.Equal(t, "updates", q.Get("types[]"))
+	require.Equal(t, "1600", queries[2].Get("minInitialTime"))
+
+	// broker errors are reported
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"error":"Invalid Interval String: x","data":null}`)
+	})
+	_, err = s.search()
+	require.ErrorContains(t, err, "Invalid Interval String")
+}
+
+// the time range includes its start, but not its end; RIB dumps come first
+func TestBrokerFiles(t *testing.T) {
+	s := testBroker(t, "bgpstream", "")
+	ts := func(h, m int) time.Time { return time.Date(2026, 12, 6, h, m, 0, 0, time.UTC) }
+	s.start, s.end = ts(8, 0), ts(10, 0)
+	s.search = func() ([]brokerFile, error) {
+		return []brokerFile{
+			{URL: "upd-0745", Start: ts(7, 45), End: ts(8, 0)},             // ends at the start: out
+			{URL: "upd-0755", Start: ts(7, 55), End: ts(8, 0)},             // ends at the start: out
+			{URL: "upd-0750", Start: ts(7, 50), End: ts(8, 5)},             // overlaps the start: in
+			{URL: "upd-0800", Start: ts(8, 0), End: ts(8, 15)},             // in
+			{URL: "rib-0800", Start: ts(8, 0), End: ts(8, 2), Rib: true},   // in, first at 08:00
+			{URL: "rib-0600", Start: ts(6, 0), End: ts(6, 2), Rib: true},   // before the start: out
+			{URL: "upd-0955", Start: ts(9, 55), End: ts(10, 0)},            // in
+			{URL: "upd-1000", Start: ts(10, 0), End: ts(10, 5)},            // at the end: out
+			{URL: "rib-1000", Start: ts(10, 0), End: ts(10, 2), Rib: true}, // at the end: out
+		}, nil
+	}
+	require.NoError(t, s.Prepare())
+	require.Equal(t, []string{"upd-0750", "rib-0800", "upd-0800", "upd-0955"}, s.paths)
+
+	s.search = func() ([]brokerFile, error) { return nil, nil }
+	require.ErrorContains(t, s.Prepare(), "no files found")
+}
+
+// testBroker returns a new bgpkit or bgpstream stage for testing search()
+func testBroker(t *testing.T, cmd, api string) *Broker {
+	s := core.NewBgpipe("test", Repo).NewStage(cmd).Stage.(*Broker)
+	s.api = api
+	s.start, s.end = time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	return s
 }
 
 // a broken download mid-RIB keeps the routes read so far, and the stream goes on
@@ -154,7 +232,8 @@ func TestBgpkitBrokenRib(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v3/broker/search":
-			fmt.Fprintf(w, `{"total":2,"data":[{"collector_id":"rrc00","data_type":"rib","url":"%s/1.gz"},{"collector_id":"rrc00","data_type":"rib","url":"%s/2.gz"}]}`, srv.URL, srv.URL)
+			fmt.Fprintf(w, `{"total":2,"data":[{"ts_start":"2025-10-27T08:00:00","ts_end":"2025-10-27T08:00:00","collector_id":"rrc00","data_type":"rib","url":"%s/1.gz"},`+
+				`{"ts_start":"2025-10-27T16:00:00","ts_end":"2025-10-27T16:00:00","collector_id":"rrc00","data_type":"rib","url":"%s/2.gz"}]}`, srv.URL, srv.URL)
 		case "/1.gz":
 			w.Write(broken)
 		case "/2.gz":
@@ -187,7 +266,7 @@ func TestBgpkitTypes(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v3/broker/search":
-			fmt.Fprintf(w, `{"total":1,"data":[{"collector_id":"rrc00","data_type":"updates","url":"%s/1.gz"}]}`, srv.URL)
+			fmt.Fprintf(w, `{"total":1,"data":[{"ts_start":"2025-10-27T23:25:00","ts_end":"2025-10-27T23:30:00","collector_id":"rrc00","data_type":"updates","url":"%s/1.gz"}]}`, srv.URL)
 		case "/1.gz":
 			w.Write(b.Bytes())
 		}

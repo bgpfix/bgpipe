@@ -27,12 +27,12 @@ invalid value (eg. `PEER_AS` of `abc`) is dropped.
 
 | Tag | Description | Set by |
 |-----|-------------|--------|
-| `PEER_IP` | IP address of the BGP peer | [read](stages/read.md) (MRT), [bgpkit](stages/bgpkit.md), [bmp](stages/bmp.md), [ris-live](stages/ris-live.md), [rv-live](stages/rv-live.md) |
-| `PEER_AS` | AS number of the BGP peer | read (MRT), bgpkit, bmp, ris-live, rv-live |
+| `PEER_IP` | IP address of the BGP peer | [read](stages/read.md) (MRT), [bgpkit](stages/bgpkit.md), [bgpstream](stages/bgpstream.md), [bmp](stages/bmp.md), [ris-live](stages/ris-live.md), [rv-live](stages/rv-live.md) |
+| `PEER_AS` | AS number of the BGP peer | read (MRT), bgpkit, bgpstream, bmp, ris-live, rv-live |
 | `PEER_ID` | BGP Identifier of the peer | bmp |
-| `LOCAL_IP` | Local (collector) IP address of the BGP session | read (MRT update dumps), bgpkit (update dumps) |
-| `LOCAL_AS` | Local (collector) AS number of the BGP session | read (MRT update dumps), bgpkit (update dumps) |
-| `COLLECTOR` | Route collector name (eg. `rrc01`, `linx`) | bgpkit, ris-live, rv-live, bmp (OpenBMP) |
+| `LOCAL_IP` | Local (collector) IP address of the BGP session | read (MRT update dumps), bgpkit and bgpstream (update dumps) |
+| `LOCAL_AS` | Local (collector) AS number of the BGP session | read (MRT update dumps), bgpkit and bgpstream (update dumps) |
+| `COLLECTOR` | Route collector name (eg. `rrc01`, `linx`) | bgpkit, bgpstream, ris-live, rv-live, bmp (OpenBMP) |
 | `ROUTER` | BMP router: its sysName, or IP address | bmp |
 | `SRC` | Name of the stage the message came from | [tag --src](stages/tag.md) |
 

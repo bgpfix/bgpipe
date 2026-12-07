@@ -22,7 +22,8 @@ archives (no local copies). The broker indexes new files within minutes, so the
 stage also works for the recent past. If you know
 [BGPStream](https://bgpstream.caida.org/), the idea is the same as `bgpreader`
 with a time window: bgpkit selects the files, and the rest of the pipeline
-filters and processes the messages.
+filters and processes the messages. The [bgpstream](bgpstream.md) stage does
+the same with the BGPStream Broker instead, and takes the same options.
 
 The stage works like [read](read.md) with the URLs filled in: the files are
 decompressed on the fly and parsed as MRT, and the `read` options for message
@@ -191,6 +192,7 @@ bgpipe -o \
 
 ## See Also
 
+[bgpstream](bgpstream.md),
 [read](read.md),
 [ris-live](ris-live.md),
 [rv-live](rv-live.md),

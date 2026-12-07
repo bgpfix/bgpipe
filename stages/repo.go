@@ -8,7 +8,8 @@ import (
 
 var Repo = map[string]core.NewStage{
 	"aspa":      rpki.NewAspa,
-	"bgpkit":    NewBgpkit,
+	"bgpkit":    NewBroker,
+	"bgpstream": NewBroker,
 	"bmp":       NewBmp,
 	"combine":   NewCombine,
 	"connect":   NewConnect,

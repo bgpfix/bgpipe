@@ -122,5 +122,6 @@ bgpipe \
 [write](write.md),
 [stdin](stdin.md),
 [bgpkit](bgpkit.md),
+[bgpstream](bgpstream.md),
 [MRT files](../mrt.md),
 [Stages overview](index.md)
