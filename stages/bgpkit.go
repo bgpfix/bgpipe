@@ -139,8 +139,8 @@ func (s *Bgpkit) Attach() error {
 	k.Set("no-time", false)
 	k.Set("no-tags", false)
 
-	// NB: quit before the pipe starts, so nothing else happens
-	if k.Bool("dry-run") {
+	// NB: quit before the pipe starts, so nothing else happens; --explain wins, without the broker
+	if k.Bool("dry-run") && !s.B.K.Bool("explain") {
 		if err := s.find(); err != nil {
 			return err
 		}

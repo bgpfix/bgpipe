@@ -295,9 +295,10 @@ func TestBgpkitTypes(t *testing.T) {
 
 // --dry-run prints the files, and quits before reading any
 func TestBgpkitDryRun(t *testing.T) {
-	var fetched bool
+	var fetched, searched bool
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		searched = true
 		if r.URL.Path != "/v3/broker/search" {
 			fetched = true
 			return
@@ -321,4 +322,12 @@ func TestBgpkitDryRun(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "2025-10-27T08:00:00Z rib     rrc00           1.5MB "+srv.URL+"/1.gz\n"+
 		"2025-10-27T08:05:00Z updates linx                - "+srv.URL+"/2.bz2\n", string(buf))
+
+	// --explain wins, with no broker query
+	searched = false
+	os.Stdout = out
+	err = tryBgpipe("-n", "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-d", "1d", "--dry-run")
+	os.Stdout = stdout
+	require.NoError(t, err)
+	require.False(t, searched)
 }
