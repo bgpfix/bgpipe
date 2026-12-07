@@ -162,8 +162,10 @@ func (s *Limit) onMsg(m *msg.Msg) bool {
 		}
 	}
 
-	// need to drop the whole message?
-	if rafter+uafter == 0 && rbefore+ubefore > 0 {
+	// need to drop the whole message? NB: not if anything is left, eg. in an address family we don't limit
+	if rafter+uafter == 0 && rbefore+ubefore > 0 &&
+		len(u.Reach) == 0 && len(u.Unreach) == 0 &&
+		!u.Attrs.Has(attrs.ATTR_MP_REACH) && !u.Attrs.Has(attrs.ATTR_MP_UNREACH) {
 		return false
 	}
 

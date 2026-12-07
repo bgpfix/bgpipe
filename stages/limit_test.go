@@ -39,6 +39,39 @@ func limitUpdate(reach bool, p string, origin uint32) *msg.Msg {
 	return m
 }
 
+// an UPDATE is dropped only if nothing is left, also in address families the stage does not limit
+func TestLimitOtherFamily(t *testing.T) {
+	s := newTestLimit()
+	s.ipv6, s.limit_session = false, 1
+	s.afs = map[afi.AS]bool{afi.AS_IPV4_UNICAST: true}
+	if !s.onMsg(limitUpdate(true, "10.0.0.0/24", 65001)) {
+		t.Fatal("first prefix dropped")
+	}
+
+	// over the session limit, with an IPv6 withdrawal (or announcement) alongside
+	for _, reach := range []bool{false, true} {
+		m := limitUpdate(true, "10.1.0.0/24", 65001)
+		v6 := nlri.FromPrefix(netip.MustParsePrefix("2001:db8::/32"))
+		if reach {
+			m.Update.AddReach(v6)
+		} else {
+			m.Update.AddUnreach(v6)
+		}
+		if !s.onMsg(m) {
+			t.Fatalf("reach=%v: whole UPDATE dropped, with its IPv6 part", reach)
+		}
+		u := &m.Update
+		if len(u.Reach) != 0 || len(u.AllReach())+len(u.AllUnreach()) != 1 {
+			t.Errorf("reach=%v: want only 2001:db8::/32, got reach=%v unreach=%v", reach, u.AllReach(), u.AllUnreach())
+		}
+	}
+
+	// over the limit, and nothing else: dropped
+	if s.onMsg(limitUpdate(true, "10.2.0.0/24", 65001)) {
+		t.Error("UPDATE over the session limit kept")
+	}
+}
+
 // origin and block counters must not outlive the prefixes they count
 func TestLimitCountersEvicted(t *testing.T) {
 	s := newTestLimit()
