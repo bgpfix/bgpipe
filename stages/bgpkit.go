@@ -261,14 +261,14 @@ func (s *Bgpkit) searchBgpkit() ([]brokerFile, error) {
 	if s.dumpType != "rib-updates" {
 		q.Set("data_type", s.dumpType)
 	}
-	q.Set("page_size", "1000") // NB: the max
+	const pageSize = 1000 // NB: the max
+	q.Set("page_size", strconv.Itoa(pageSize))
 
 	var files []brokerFile
 	for page := 1; ; page++ {
 		q.Set("page", strconv.Itoa(page))
 		var res struct {
-			Total int `json:"total"`
-			Data  []struct {
+			Data []struct {
 				TsStart   string `json:"ts_start"`
 				TsEnd     string `json:"ts_end"`
 				Collector string `json:"collector_id"`
@@ -289,8 +289,8 @@ func (s *Bgpkit) searchBgpkit() ([]brokerFile, error) {
 			}
 			files = append(files, brokerFile{URL: d.URL, Collector: d.Collector, Rib: d.DataType == "rib", Start: t0, End: t1, Size: d.Size})
 		}
-		if len(res.Data) == 0 || len(files) >= res.Total {
-			return files, nil
+		if len(res.Data) < pageSize {
+			return files, nil // NB: the last page
 		}
 	}
 }
@@ -426,7 +426,7 @@ func brokerRange(start, end, dur string, now time.Time) (t0, t1 time.Time, err e
 	}
 
 	if !t1.After(t0) {
-		return t0, t1, errors.New("--end-ts must be after --start-ts")
+		return t0, t1, fmt.Errorf("empty time range: %s .. %s", t0.Format(time.RFC3339), t1.Format(time.RFC3339))
 	}
 	return t0, t1, nil
 }
