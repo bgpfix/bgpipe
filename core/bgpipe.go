@@ -102,7 +102,9 @@ func (b *Bgpipe) Run() error {
 	}
 
 	// attach stages to pipe
-	if err := b.AttachStages(); err != nil {
+	if err := b.AttachStages(); errors.Is(err, ErrQuit) {
+		return nil
+	} else if err != nil {
 		b.Error().Err(err).Msg("could not attach stages to the pipe")
 		return errors.Join(ErrConfig, err)
 	}

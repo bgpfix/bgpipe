@@ -106,7 +106,7 @@ func TestBgpkitSearch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := testBroker(t, "bgpkit", srv.URL+"/v3/broker")
+	s := testBgpkit(t, "bgpkit", srv.URL+"/v3/broker")
 	s.collectors, s.project, s.dumpType = []string{"rrc00", "route-views.linx"}, "rv", "rib"
 	files, err := s.search()
 	require.NoError(t, err)
@@ -149,7 +149,7 @@ func TestBgpstreamSearch(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := testBroker(t, "bgpstream", srv.URL+"/v2")
+	s := testBgpkit(t, "bgpstream", srv.URL+"/v2")
 	s.start, s.end = time.Unix(1000, 0), time.Unix(5000, 500)
 	s.collectors, s.dumpType = []string{"rrc00", "linx", "route-views.linx"}, "updates"
 	files, err := s.search()
@@ -175,7 +175,7 @@ func TestBgpstreamSearch(t *testing.T) {
 
 // the time range includes its start, but not its end; RIB dumps come first
 func TestBrokerFiles(t *testing.T) {
-	s := testBroker(t, "bgpstream", "")
+	s := testBgpkit(t, "bgpstream", "")
 	ts := func(h, m int) time.Time { return time.Date(2026, 12, 6, h, m, 0, 0, time.UTC) }
 	s.start, s.end = ts(8, 0), ts(10, 0)
 	s.search = func() ([]brokerFile, error) {
@@ -198,9 +198,9 @@ func TestBrokerFiles(t *testing.T) {
 	require.ErrorContains(t, s.Prepare(), "no files found")
 }
 
-// testBroker returns a new bgpkit or bgpstream stage for testing search()
-func testBroker(t *testing.T, cmd, api string) *Broker {
-	s := core.NewBgpipe("test", Repo).NewStage(cmd).Stage.(*Broker)
+// testBgpkit returns a new bgpkit or bgpstream stage for testing search()
+func testBgpkit(t *testing.T, cmd, api string) *Bgpkit {
+	s := core.NewBgpipe("test", Repo).NewStage(cmd).Stage.(*Bgpkit)
 	s.api = api
 	s.start, s.end = time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 	return s
@@ -291,4 +291,34 @@ func TestBgpkitTypes(t *testing.T) {
 			t.Errorf("%v: got %d KEEPALIVEs, want %d", tc.args, n, tc.want)
 		}
 	}
+}
+
+// --dry-run prints the files, and quits before reading any
+func TestBgpkitDryRun(t *testing.T) {
+	var fetched bool
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v3/broker/search" {
+			fetched = true
+			return
+		}
+		fmt.Fprintf(w, `{"total":2,"data":[`+
+			`{"ts_start":"2025-10-27T08:05:00","ts_end":"2025-10-27T08:20:00","collector_id":"route-views.linx","data_type":"updates","url":"%s/2.bz2"},`+
+			`{"ts_start":"2025-10-27T08:00:00","ts_end":"2025-10-27T08:00:00","collector_id":"rrc00","data_type":"rib","url":"%s/1.gz","rough_size":1500000}]}`, srv.URL, srv.URL)
+	}))
+	defer srv.Close()
+
+	out, err := os.CreateTemp(t.TempDir(), "stdout")
+	require.NoError(t, err)
+	stdout := os.Stdout
+	os.Stdout = out
+	err = tryBgpipe("--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--dry-run", "--", "write", filepath.Join(t.TempDir(), "x.json"))
+	os.Stdout = stdout
+	require.NoError(t, err)
+	require.False(t, fetched)
+
+	buf, err := os.ReadFile(out.Name())
+	require.NoError(t, err)
+	require.Equal(t, "2025-10-27T08:00:00Z rib     rrc00           1.5MB "+srv.URL+"/1.gz\n"+
+		"2025-10-27T08:05:00Z updates linx                - "+srv.URL+"/2.bz2\n", string(buf))
 }

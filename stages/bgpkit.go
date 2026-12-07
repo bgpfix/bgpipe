@@ -16,9 +16,9 @@ import (
 	"github.com/bgpfix/bgpipe/core"
 )
 
-// Broker streams public MRT archives (RIPE RIS, RouteViews) for a time range,
+// Bgpkit streams public MRT archives (RIPE RIS, RouteViews) for a time range,
 // found with the BGPKIT Broker (as bgpkit) or the BGPStream Broker (as bgpstream)
-type Broker struct {
+type Bgpkit struct {
 	*Read
 
 	name   string                       // broker name, for messages
@@ -46,8 +46,8 @@ type brokerFile struct {
 	Size      int64     // rough size, or 0 if not known
 }
 
-func NewBroker(parent *core.StageBase) core.Stage {
-	s := &Broker{Read: NewRead(parent).(*Read)}
+func NewBgpkit(parent *core.StageBase) core.Stage {
+	s := &Bgpkit{Read: NewRead(parent).(*Read)}
 
 	o := &s.Options
 	o.Args = nil
@@ -70,6 +70,7 @@ func NewBroker(parent *core.StageBase) core.Stage {
 	f.StringP("project", "P", "", "ris (RIPE RIS) or rv (RouteViews) (default: both)")
 	f.StringP("dump-type", "D", "updates", "updates (changes), rib (table snapshots), or rib-updates (both)")
 	f.String("broker", api, s.name+" API URL")
+	f.Bool("dry-run", false, "print the files to stream, and quit")
 
 	// NB: all archive files are compressed MRT, named after their compression
 	f.MarkHidden("format")
@@ -86,7 +87,7 @@ func NewBroker(parent *core.StageBase) core.Stage {
 	return s
 }
 
-func (s *Broker) Attach() error {
+func (s *Bgpkit) Attach() error {
 	k := s.K
 
 	// time range
@@ -138,10 +139,34 @@ func (s *Broker) Attach() error {
 	k.Set("no-time", false)
 	k.Set("no-tags", false)
 
+	// NB: quit before the pipe starts, so nothing else happens
+	if k.Bool("dry-run") {
+		if err := s.find(); err != nil {
+			return err
+		}
+		for _, f := range s.files {
+			size, typ := "-", "updates"
+			if f.Size > 0 {
+				size = fmt.Sprintf("%.1fMB", float64(f.Size)/1e6)
+			}
+			if f.Rib {
+				typ = "rib"
+			}
+			fmt.Printf("%s %-7s %-12s %8s %s\n", f.Start.Format(time.RFC3339), typ,
+				strings.TrimPrefix(f.Collector, "route-views."), size, f.URL)
+		}
+		return core.ErrQuit
+	}
+
 	return s.attach()
 }
 
-func (s *Broker) Prepare() error {
+func (s *Bgpkit) Prepare() error {
+	return s.find() // NB: Run opens the files
+}
+
+// find queries the broker, and sets s.files and s.paths to the files to read, in order
+func (s *Bgpkit) find() error {
 	found, err := s.search()
 	if err != nil {
 		return fmt.Errorf("%s: %w", s.name, err)
@@ -181,16 +206,15 @@ func (s *Broker) Prepare() error {
 	if size > 0 {
 		ev = ev.Str("size", fmt.Sprintf("%.1fMB", float64(size)/1e6))
 	}
-	ev.Msgf("streaming %s .. %s", s.start.Format(time.RFC3339), s.end.Format(time.RFC3339))
+	ev.Msgf("found files for %s .. %s", s.start.Format(time.RFC3339), s.end.Format(time.RFC3339))
 	if ribs == 0 && s.dumpType == "rib-updates" {
 		s.Warn().Msg("no RIB dumps in the time range: RIPE RIS makes them every 8h (00:00, 08:00, 16:00 UTC), RouteViews every 2h")
 	}
-
-	return nil // NB: Run opens the files
+	return nil
 }
 
 // get fetches JSON from the broker API into v
-func (s *Broker) get(path string, v any) error {
+func (s *Bgpkit) get(path string, v any) error {
 	req, err := http.NewRequestWithContext(s.Ctx, "GET", s.api+path, nil)
 	if err != nil {
 		return err
@@ -221,7 +245,7 @@ func (s *Broker) get(path string, v any) error {
 }
 
 // searchBgpkit queries the BGPKIT Broker search API
-func (s *Broker) searchBgpkit() ([]brokerFile, error) {
+func (s *Bgpkit) searchBgpkit() ([]brokerFile, error) {
 	q := url.Values{}
 	q.Set("ts_start", s.start.Format(time.RFC3339Nano))
 	q.Set("ts_end", s.end.Format(time.RFC3339Nano))
@@ -272,7 +296,7 @@ func (s *Broker) searchBgpkit() ([]brokerFile, error) {
 }
 
 // searchBgpstream queries the BGPStream Broker data API
-func (s *Broker) searchBgpstream() ([]brokerFile, error) {
+func (s *Bgpkit) searchBgpstream() ([]brokerFile, error) {
 	end := s.end.Add(time.Second - 1).Unix() // NB: round up
 	q := url.Values{}
 	q.Set("intervals[]", fmt.Sprintf("%d,%d", s.start.Unix(), end))
@@ -331,12 +355,12 @@ func (s *Broker) searchBgpstream() ([]brokerFile, error) {
 }
 
 // nextFile is called before reading file i
-func (s *Broker) nextFile(i int) {
+func (s *Bgpkit) nextFile(i int) {
 	s.file = &s.files[i]
 }
 
 // check trims update dumps to the time range, and tags the collector
-func (s *Broker) check(m *msg.Msg) bool {
+func (s *Bgpkit) check(m *msg.Msg) bool {
 	f := s.file
 	if !f.Rib && (m.Time.Before(s.start) || !m.Time.Before(s.end)) {
 		return false // NB: the end is excluded, so consecutive ranges don't overlap

@@ -31,7 +31,7 @@ the same files as `bgpreader`. Compared with bgpkit:
   collectors named like `amsix.ams` or `decix.fra`). See its
   [collector list](https://broker.bgpstream.caida.org/v2/meta/projects).
 - **File sizes**: the broker does not report them, so the stage logs only the
-  number of files before it starts.
+  number of files before it starts, and `--dry-run` prints `-` for each size.
 - **Data**: only the RIPE RIS and RouteViews MRT archives; CAIDA's BMP streams
   (project `caida-bmp`) are not supported.
 
@@ -64,6 +64,7 @@ bgpipe filters whole BGP messages, not individual prefixes (see
 | `-P`, `--project` | string | *(both)* | `ris` (RIPE RIS) or `rv` (RouteViews) |
 | `-D`, `--dump-type` | string | `updates` | `updates`, `rib`, or `rib-updates` (both) |
 | `--broker` | string | `https://broker.bgpstream.caida.org/v2` | BGPStream Broker API URL |
+| `--dry-run` | bool | `false` | Print the files to stream, and quit |
 | `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
 | `--skip` | strings | | Skip messages of given type(s) |
 | `--pardon` | bool | `false` | Ignore input errors |

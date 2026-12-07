@@ -75,8 +75,10 @@ the RIPE RIS 5-minute dumps that start at the same time.
 
 The stage logs the number of files and their total size before it starts. A
 long range without `--collector` can easily mean tens of GB, as there are
-dozens of collectors. Use `-n` (`--explain`) to check a pipeline without
-querying the broker.
+dozens of collectors. To check first, use `--dry-run`: the stage prints the
+files it would stream (start time, type, collector, rough size, and URL, one
+per line) and bgpipe quits before anything else runs. Use `-n` (`--explain`)
+to check a pipeline without querying the broker.
 
 ### Collectors and tags
 
@@ -138,6 +140,7 @@ require all), and keeps all of them.
 | `-P`, `--project` | string | *(both)* | `ris` (RIPE RIS) or `rv` (RouteViews) |
 | `-D`, `--dump-type` | string | `updates` | `updates`, `rib`, or `rib-updates` (both) |
 | `--broker` | string | `https://api.bgpkit.com/v3/broker` | BGPKIT Broker API URL, eg. a [self-hosted](https://github.com/bgpkit/bgpkit-broker) instance |
+| `--dry-run` | bool | `false` | Print the files to stream, and quit |
 | `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
 | `--skip` | strings | | Skip messages of given type(s) |
 | `--pardon` | bool | `false` | Ignore input errors |
@@ -146,6 +149,21 @@ require all), and keeps all of them.
 | `--no-tags` | bool | `false` | Drop input message tags |
 
 ## Examples
+
+List the files for a time range, without streaming them:
+
+```bash
+bgpipe -- bgpkit -c rrc00,linx -D rib-updates -t '2026-12-06 07:50' -d 20m --dry-run
+```
+
+```
+2026-12-06T07:45:00Z updates linx            6.5MB http://archive.routeviews.org/route-views.linx/bgpdata/2026.12/UPDATES/updates.20261206.0745.bz2
+2026-12-06T07:50:00Z updates rrc00           4.2MB https://data.ris.ripe.net/rrc00/2026.12/updates.20261206.0750.gz
+2026-12-06T07:55:00Z updates rrc00           4.2MB https://data.ris.ripe.net/rrc00/2026.12/updates.20261206.0755.gz
+2026-12-06T08:00:00Z rib     linx          188.7MB http://archive.routeviews.org/route-views.linx/bgpdata/2026.12/RIBS/rib.20261206.0800.bz2
+2026-12-06T08:00:00Z rib     rrc00         448.8MB https://data.ris.ripe.net/rrc00/2026.12/bview.20261206.0800.gz
+...
+```
 
 Who announced 1.1.1.0/24 (or a more specific) in the last hour, seen by two collectors:
 
