@@ -109,7 +109,7 @@ Replay a file to a router after the session is up, then stop:
 ```bash
 bgpipe \
   -- speaker --active --asn 65000 --stop read/STOP \
-  -- read --wait ESTABLISHED updates.mrt \
+  -- read --wait ESTABLISHED --type UPDATE updates.mrt \
   -- connect 192.0.2.1
 ```
 

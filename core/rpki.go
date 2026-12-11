@@ -313,7 +313,18 @@ func (r *Rpki) urlFetch() error {
 		req.Header.Set("If-Modified-Since", r.url_lastmod)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return fmt.Errorf("refusing redirect from https to %s", req.URL.Scheme)
+			}
+			return nil
+		},
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -356,7 +367,8 @@ func rpkiData(rd io.Reader, source string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	tr := tar.NewReader(zr)
+	defer zr.Close()
+	tr := tar.NewReader(io.LimitReader(zr, 1<<30))
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {

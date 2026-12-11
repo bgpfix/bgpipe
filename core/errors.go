@@ -8,6 +8,7 @@ var (
 	ErrStageDiff    = errors.New("already defined but different")
 	ErrPipeFinished = errors.New("pipe stopped")
 	ErrStageStopped = errors.New("stage stopped")
+	ErrQuit         = errors.New("quit") // Attach: quit before the pipe starts, with no error (eg. --dry-run)
 	ErrFirstOrLast  = errors.New("must be either the first or the last stage")
 	ErrInject       = errors.New("invalid value for the --new option")
 	ErrLR           = errors.New("select either --left or --right, not both")

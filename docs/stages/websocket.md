@@ -29,11 +29,13 @@ In server mode with `wss://`, both `--cert` and `--key` are required.
 
 Server clients never block the pipeline: each client has its own send
 queue (1000 messages) and a 10s write deadline, and a client that falls
-behind is disconnected. In client mode, the single remote server is
-assumed trusted, and a slow server slows down the pipeline (backpressure).
+behind is disconnected. Up to 100 concurrent clients are accepted by default
+(`--max-conns`, `0` for unlimited); excess connections get HTTP 503. In client
+mode, the single remote server is assumed trusted, and a slow server slows
+down the pipeline (backpressure).
 
 In **client mode** (default), the stage connects to a single remote server.
-Use `--retry` to automatically reconnect on connection failures.
+Use `--retry` to retry the initial connection on temporary errors.
 
 Incoming messages from WebSocket peers are tagged with `websocket/remote`
 containing the remote address, which can be used in downstream
@@ -51,8 +53,9 @@ operation with `-LR`.
 | `--listen` | bool | `false` | Run as WebSocket server instead of client; requires `--auth` or `--open` |
 | `--open` | bool | `false` | Allow `--listen` without `--auth`: anyone can read and inject messages |
 | `--timeout` | duration | `10s` | Connect/handshake timeout; 0 disables |
-| `--retry` | bool | `false` | Retry client connection on errors |
+| `--retry` | bool | `false` | Retry initial client connection on temporary errors |
 | `--retry-max` | int | `0` | Max retry attempts; 0 means unlimited |
+| `--max-conns` | int | `100` | With `--listen`: max concurrent connections; 0 means unlimited |
 
 ### Authentication and TLS
 
@@ -119,7 +122,7 @@ bgpipe \
     -- connect 10.0.0.1
 ```
 
-Client with retry (reconnects on disconnection):
+Client with retry (retries initial connection on temporary errors):
 
 ```bash
 bgpipe \

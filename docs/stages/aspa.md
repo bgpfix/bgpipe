@@ -152,7 +152,7 @@ data fetched from the rpki-client console (tag everything, enforce nothing):
 ```bash
 bgpipe --rpki https://console.rpki-client.org/vrps.json \
     -- ris-live \
-    -- aspa --role provider --peer-tag PEER_AS --invalid keep \
+    -- aspa --role provider --first-hop=false --invalid keep \
     -- grep 'tag[aspa/status] == INVALID' \
     -- write invalid-paths.json
 ```

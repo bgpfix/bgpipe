@@ -66,3 +66,41 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+      - name: Update Homebrew tap
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "Skipping Homebrew tap update for prerelease tag ${GITHUB_REF_NAME}."
+            exit 0
+          fi
+          if [ -z "${HOMEBREW_TAP_DEPLOY_KEY}" ]; then
+            echo "Skipping Homebrew tap update: HOMEBREW_TAP_DEPLOY_KEY secret is not set."
+            exit 0
+          fi
+
+          TAP_DIR="$(mktemp -d)"
+          SSH_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TAP_DIR" "$SSH_DIR"' EXIT
+          chmod 700 "$SSH_DIR"
+
+          printf '%s\n' "${HOMEBREW_TAP_DEPLOY_KEY}" > "$SSH_DIR/id_ed25519"
+          chmod 600 "$SSH_DIR/id_ed25519"
+          ssh-keyscan -t ed25519 github.com > "$SSH_DIR/known_hosts" 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $SSH_DIR/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$SSH_DIR/known_hosts -o StrictHostKeyChecking=yes"
+
+          git clone --depth 1 "git@github.com:bgpfix/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "$TAP_DIR/Formula"
+          "$GITHUB_WORKSPACE/scripts/homebrew-formula.sh" "$GITHUB_REF_NAME" "$GITHUB_WORKSPACE/dist/SHA256SUMS" > "$TAP_DIR/Formula/bgpipe.rb"
+
+          cd "$TAP_DIR"
+          git config user.name "bgpipe-bot"
+          git config user.email "bgpipe@bgpipe.org"
+          git add Formula/bgpipe.rb
+          if git diff --cached --quiet; then
+            echo "Formula/bgpipe.rb is already up to date."
+            exit 0
+          fi
+          git commit -m "bgpipe ${GITHUB_REF_NAME}"
+          git push

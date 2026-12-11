@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bgpfix/bgpfix/meta"
 	"github.com/bgpfix/bgpfix/msg"
 	"github.com/bgpfix/bgpfix/pipe"
 	"github.com/bgpfix/bgpipe/core"
@@ -43,6 +44,12 @@ func (s *Tag) Attach() (err error) {
 	s.drop = k.Strings("drop")
 	if slices.Contains(s.drop, "*") {
 		s.drop = []string{"*"}
+	} else {
+		for _, key := range s.drop {
+			if !meta.ValidKey(key) {
+				return fmt.Errorf("--drop %s: invalid key, need [A-Za-z0-9_.:/-]", key)
+			}
+		}
 	}
 
 	// parse tags to add
@@ -54,6 +61,8 @@ func (s *Tag) Attach() (err error) {
 		key, val, found := strings.Cut(tag, "=")
 		if !found {
 			return fmt.Errorf("--add %s: invalid format, need key=value", tag)
+		} else if !meta.ValidKey(key) {
+			return fmt.Errorf("--add %s: invalid key, need [A-Za-z0-9_.:/-]", tag)
 		}
 		s.add[key] = val
 	}

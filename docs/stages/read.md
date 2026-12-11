@@ -42,13 +42,18 @@ one, eg. still being written, garbles the start of the next one and stops the
 stage with an error), and local files are checked for existence before
 anything is read.
 
+The stage reads all messages in a file. When replaying a file into a live
+BGP session ([connect](connect.md) or [listen](listen.md)), use `--type UPDATE`:
+the OPEN, KEEPALIVE, and NOTIFY messages recorded in a file belong to other
+sessions, and the peer would close the live one on the first of them.
+
 ## Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `--decompress` | string | `auto` | Decompression: `auto`, `gz`, `bzip2`, `zstd`, or `none` |
 | `--format` | string | `auto` | Data format: `json`, `raw`, `mrt`, `exa`, `bmp`, `obmp`, or `auto` |
-| `--type` | strings | | Process only messages of given type(s) |
+| `--type` | strings | | Read only messages of given type(s) |
 | `--skip` | strings | | Skip messages of given type(s) |
 | `--pardon` | bool | `false` | Ignore input parsing errors |
 | `--no-seq` | bool | `false` | Overwrite input sequence numbers |
@@ -81,14 +86,24 @@ Convert MRT to JSON:
 bgpipe -- read updates.mrt.gz -- write output.json
 ```
 
+Replay the UPDATEs from an MRT file into a live BGP session:
+
+```bash
+bgpipe \
+  -- speaker --active --asn 65055 \
+  -- read --wait ESTABLISHED --type UPDATE updates.mrt.gz \
+  -- connect 192.0.2.1
+```
+
 Stream a RouteViews RIB snapshot as BGP UPDATEs:
 
 ```bash
 bgpipe -- read rib.20240301.0000.bz2 -- write rib.json
 ```
 
-Read a RIB snapshot under a non-standard name (content sampling cannot detect
-table dumps, so the format must be given explicitly):
+Read a legacy `TABLE_DUMP` (v1) RIB snapshot under a non-standard name
+(content sampling detects modern `TABLE_DUMP_V2` snapshots, but legacy v1
+dumps need `--format mrt` explicitly):
 
 ```bash
 bgpipe -- read --format mrt my-snapshot.dat -- write rib.json
@@ -99,7 +114,7 @@ Replay an MRT file into a live BGP session after establishment:
 ```bash
 bgpipe \
     -- speaker --active --asn 65001 \
-    -- read --wait ESTABLISHED updates.mrt.zst \
+    -- read --wait ESTABLISHED --type UPDATE updates.mrt.zst \
     -- listen :179
 ```
 
@@ -107,5 +122,7 @@ bgpipe \
 
 [write](write.md),
 [stdin](stdin.md),
+[bgpkit](bgpkit.md),
+[bgpstream](bgpstream.md),
 [MRT files](../mrt.md),
 [Stages overview](index.md)

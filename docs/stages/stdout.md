@@ -39,7 +39,7 @@ Print all messages as JSON:
 bgpipe -- read updates.mrt.gz -- stdout
 ```
 
-Print only after the BGP session is established:
+Print only after End of RIB (EOR):
 
 ```bash
 bgpipe -O -- speaker --active --asn 65001 -- connect 192.0.2.1

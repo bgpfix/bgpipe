@@ -130,7 +130,7 @@ func (s *Rov) validateMsg(m *msg.Msg) bool {
 			s.cnt_valid.Inc()
 			valid = append(valid, p)
 			if s.tag {
-				tags.Set("rov/"+p.String(), "VALID")
+				tags.Set("rov/"+p.Prefix.String(), "VALID")
 			}
 			return false
 
@@ -138,7 +138,7 @@ func (s *Rov) validateMsg(m *msg.Msg) bool {
 			s.cnt_nf.Inc()
 			not_found = append(not_found, p)
 			if s.tag {
-				tags.Set("rov/"+p.String(), "NOT_FOUND")
+				tags.Set("rov/"+p.Prefix.String(), "NOT_FOUND")
 			}
 			return false
 
@@ -153,6 +153,9 @@ func (s *Rov) validateMsg(m *msg.Msg) bool {
 	u.Reach = slices.DeleteFunc(u.Reach, check)
 	if mpp := u.ReachMP().Prefixes(); mpp != nil && mpp.Len() > 0 {
 		mpp.Prefixes = slices.DeleteFunc(mpp.Prefixes, check)
+		if do_delete && mpp.Len() == 0 {
+			u.Attrs.Drop(attrs.ATTR_MP_REACH)
+		}
 	}
 
 	// act on ROV results
@@ -180,7 +183,7 @@ func (s *Rov) validateMsg(m *msg.Msg) bool {
 		if s.tag {
 			t2.Set("rov/status", "INVALID")
 			for _, p := range invalid {
-				t2.Set("rov/"+p.String(), "INVALID")
+				t2.Set("rov/"+p.Prefix.String(), "INVALID")
 			}
 		}
 

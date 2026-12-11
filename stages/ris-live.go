@@ -160,7 +160,11 @@ func (s *RisLive) Run() error {
 		s.Info().Str("url", s.url).Msg("connected")
 		start := time.Now()
 		err = s.stream(resp)
-		if !s.retry {
+		if s.Ctx.Err() != nil {
+			return context.Cause(s.Ctx) // stopping
+		} else if err == core.ErrStageStopped {
+			return err // eg. pipe input closed by head
+		} else if !s.retry {
 			return fmt.Errorf("stream error: %w", err)
 		} else {
 			s.Warn().Err(err).Msg("stream ended")
@@ -191,8 +195,12 @@ func (s *RisLive) stream(resp *http.Response) error {
 	scanner.Buffer(nil, 1024*1024)
 
 	// read lines
-	// NB: skip the check for backlogged messages older than --delay-err from the start
-	last_ts := time.Now().Add(-s.delay_err).Unix()
+	// NB: measure the delay using the newest timestamp seen so far (so one lagging peer does not matter),
+	// but only after --delay-err from the start (so a backlog can flush first)
+	var (
+		grace   = time.Now().Add(s.delay_err)
+		last_ts time.Time
+	)
 	for (rt.Reset(s.timeout_read) || true) && scanner.Scan() {
 		// skip empty lines
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -206,7 +214,7 @@ func (s *RisLive) stream(resp *http.Response) error {
 		// parse and process message
 		ts, err := s.process(line)
 		if s.Ctx.Err() != nil || err == pipe.ErrInClosed {
-			return nil // stopping
+			return core.ErrStageStopped // stopping
 		} else if err != nil {
 			s.Warn().Err(err).Msgf("input error: %s", line)
 			continue
@@ -214,11 +222,15 @@ func (s *RisLive) stream(resp *http.Response) error {
 			continue // skipped
 		}
 
-		// need to check the timestamp?
-		if s.delay_err > 0 && ts.Unix() > last_ts {
-			last_ts = ts.Unix()
-			if delay := time.Since(ts); delay > s.delay_err {
-				return fmt.Errorf("message delay too high: %s", delay)
+		// need to check the delay?
+		if s.delay_err > 0 {
+			if ts.After(last_ts) {
+				last_ts = ts
+			}
+			if now := time.Now(); now.After(grace) {
+				if delay := now.Sub(last_ts); delay > s.delay_err {
+					return fmt.Errorf("message delay too high: %s", delay)
+				}
 			}
 		}
 	}

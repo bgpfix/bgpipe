@@ -201,6 +201,26 @@ func TestAspa_SingleHopPathChecksFirstHop(t *testing.T) {
 	require.True(t, s.validateMsg(m))
 }
 
+// regression: a premature UPDATE before OPEN must not permanently disable first-hop check or --role auto
+func TestAspa_PreOpenUpdateDoesNotLatch(t *testing.T) {
+	s := newTestAspa()
+	s.role, _ = parseRoleName("customer")
+	s.act = act_drop
+	s.cache.AddASPA(true, 65020, []uint32{65010})
+	s.cache.Apply()
+
+	// pre-OPEN UPDATE arrives while Open == nil
+	m0 := newReachUpdate(meta.DIR_R, "192.0.2.0/24")
+	setAsPathSeq(m0, 65020)
+	s.validateMsg(m0)
+
+	// real OPEN arrives with peer ASN 65099: first-hop check must now activate
+	storeOpenASN(s.P, meta.DIR_R, 65099)
+	m1 := newReachUpdate(meta.DIR_R, "192.0.2.0/24")
+	setAsPathSeq(m1, 65020) // forged 1-hop path without peer ASN 65099
+	require.False(t, s.validateMsg(m1))
+}
+
 func TestAspa_WithdrawStripsPathAttrs(t *testing.T) {
 	s := newTestAspa()
 	s.role, _ = parseRoleName("customer")

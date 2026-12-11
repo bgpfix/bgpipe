@@ -3,6 +3,7 @@ package stages
 import (
 	"context"
 	"fmt"
+	dir "github.com/bgpfix/bgpfix/meta"
 	"net/netip"
 	"testing"
 
@@ -39,6 +40,39 @@ func limitUpdate(reach bool, p string, origin uint32) *msg.Msg {
 	return m
 }
 
+// an UPDATE is dropped only if nothing is left, also in address families the stage does not limit
+func TestLimitOtherFamily(t *testing.T) {
+	s := newTestLimit()
+	s.ipv6, s.limit_session = false, 1
+	s.afs = map[afi.AS]bool{afi.AS_IPV4_UNICAST: true}
+	if !s.onMsg(limitUpdate(true, "10.0.0.0/24", 65001)) {
+		t.Fatal("first prefix dropped")
+	}
+
+	// over the session limit, with an IPv6 withdrawal (or announcement) alongside
+	for _, reach := range []bool{false, true} {
+		m := limitUpdate(true, "10.1.0.0/24", 65001)
+		v6 := nlri.FromPrefix(netip.MustParsePrefix("2001:db8::/32"))
+		if reach {
+			m.Update.AddReach(v6)
+		} else {
+			m.Update.AddUnreach(v6)
+		}
+		if !s.onMsg(m) {
+			t.Fatalf("reach=%v: whole UPDATE dropped, with its IPv6 part", reach)
+		}
+		u := &m.Update
+		if len(u.Reach) != 0 || len(u.AllReach())+len(u.AllUnreach()) != 1 {
+			t.Errorf("reach=%v: want only 2001:db8::/32, got reach=%v unreach=%v", reach, u.AllReach(), u.AllUnreach())
+		}
+	}
+
+	// over the limit, and nothing else: dropped
+	if s.onMsg(limitUpdate(true, "10.2.0.0/24", 65001)) {
+		t.Error("UPDATE over the session limit kept")
+	}
+}
+
 // origin and block counters must not outlive the prefixes they count
 func TestLimitCountersEvicted(t *testing.T) {
 	s := newTestLimit()
@@ -69,6 +103,25 @@ func TestLimitCountersEvicted(t *testing.T) {
 	s.onMsg(limitUpdate(false, "10.1.0.0/24", 0))
 	if !s.onMsg(limitUpdate(true, "10.1.2.0/24", 102)) {
 		t.Errorf("block slot not released")
+	}
+}
+
+// re-announcing one prefix with many origins must replace the old origin counter instead of growing unboundedly
+func TestLimitOriginReannounceBounded(t *testing.T) {
+	s := newTestLimit()
+	s.limit_session, s.limit_block, s.limit_origin = 1, 1, 1
+	for asn := uint32(65001); asn <= 65100; asn++ {
+		if !s.onMsg(limitUpdate(true, "10.0.0.0/24", asn)) {
+			t.Fatalf("re-announcement with origin %d dropped", asn)
+		}
+	}
+	if n := s.origin.Size(); n != 1 {
+		t.Fatalf("origin counters = %d, want 1", n)
+	}
+	// old victim origin 65001 was released and can announce another prefix once withdrawn
+	s.onMsg(limitUpdate(false, "10.0.0.0/24", 0))
+	if n := s.origin.Size(); n != 0 {
+		t.Fatalf("origin counters after withdraw = %d, want 0", n)
 	}
 }
 
@@ -178,5 +231,40 @@ func TestLimitReachUnreachSamePrefix(t *testing.T) {
 				inMP, kept, m.Update.AllReach(), m.Update.AllUnreach(), s.session.Size())
 		}
 		s.onMsg(limitUpdate(true, "10.0.0.0/24", 65000))
+	}
+}
+
+// with two directions, a new origin replaces only the one in its direction
+func TestLimitOriginPerDirection(t *testing.T) {
+	s := newTestLimit()
+	s.limit_session, s.limit_block, s.limit_origin = 0, 0, 1
+	announce := func(d dir.Dir, pfx string, asn uint32) bool {
+		m := limitUpdate(true, pfx, asn)
+		m.Dir = d
+		return s.onMsg(m)
+	}
+	announce(dir.DIR_L, "10.0.0.0/24", 65001)
+	announce(dir.DIR_R, "10.0.0.0/24", 65002)
+	announce(dir.DIR_R, "10.0.0.0/24", 65003)
+	if announce(dir.DIR_L, "10.1.0.0/24", 65001) {
+		t.Errorf("65001 still has a route, over the limit")
+	}
+	if !announce(dir.DIR_L, "10.2.0.0/24", 65002) {
+		t.Errorf("65002 was replaced, its slot must be free")
+	}
+
+	// a withdrawal releases only its direction
+	withdraw := func(d dir.Dir, pfx string) {
+		m := limitUpdate(false, pfx, 0)
+		m.Dir = d
+		s.onMsg(m)
+	}
+	withdraw(dir.DIR_R, "10.0.0.0/24")
+	if announce(dir.DIR_L, "10.3.0.0/24", 65001) || s.session.Size() != 2 {
+		t.Errorf("the route in the other direction must stay counted")
+	}
+	withdraw(dir.DIR_L, "10.0.0.0/24")
+	if !announce(dir.DIR_L, "10.3.0.0/24", 65001) {
+		t.Errorf("65001 has no routes left, its slot must be free")
 	}
 }

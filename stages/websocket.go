@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bgpfix/bgpfix/msg"
@@ -32,11 +33,14 @@ type Websocket struct {
 	tls       *tls.Config   // TLS config (may be nil)
 	headers   http.Header   // HTTP headers
 
-	url         url.URL              // URL address
-	srv         *http.Server         // http server (may be nil)
-	client_conn *websocket.Conn      // websocket client conn
-	server_conn chan *websocket.Conn // websocket server conns
-	dead_conn   chan *websocket.Conn // server conns with a failed writer
+	url         url.URL                         // URL address
+	srv         *http.Server                    // http server (may be nil)
+	client_conn *websocket.Conn                 // websocket client conn
+	max_conns   int                             // --max-conns
+	mu          sync.Mutex                      // guards conns and stopped
+	stopped     bool                            // connWriter exited
+	conns       map[*websocket.Conn]chan []byte // server conns -> send queue
+	writers     sync.WaitGroup                  // running queueWriters
 
 	eio *extio.Extio
 }
@@ -62,6 +66,7 @@ func NewWebsocket(parent *core.StageBase) core.Stage {
 	f.Duration("timeout", time.Second*10, "connect timeout (0 means none)")
 	f.Bool("retry", false, "retry client connection on temporary errors")
 	f.Int("retry-max", 0, "maximum number of retries (0 means unlimited)")
+	f.Int("max-conns", 100, "with --listen: max. concurrent connections (0 means unlimited)")
 	o.Args = []string{"url"}
 
 	s.eio = extio.NewExtio(parent, 0, false)
@@ -74,6 +79,7 @@ func (s *Websocket) Attach() error {
 	s.timeout = k.Duration("timeout")
 	s.retry = k.Bool("retry")
 	s.retry_max = k.Int("retry-max")
+	s.max_conns = k.Int("max-conns")
 
 	// check URL
 	url, err := url.Parse(k.String("url"))
@@ -141,8 +147,7 @@ func (s *Websocket) Attach() error {
 		return fmt.Errorf("--listen requires --auth (or --open to allow anyone)")
 	}
 
-	s.server_conn = make(chan *websocket.Conn, 10)
-	s.dead_conn = make(chan *websocket.Conn, 100)
+	s.conns = make(map[*websocket.Conn]chan []byte)
 	return s.eio.Attach()
 }
 
@@ -242,6 +247,18 @@ func (s *Websocket) serverHandle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// reject early if at --max-conns before upgrading
+	if s.max_conns > 0 {
+		s.mu.Lock()
+		full := len(s.conns) >= s.max_conns
+		s.mu.Unlock()
+		if full {
+			s.Warn().Msgf("%s: too many connections (--max-conns %d), rejected", r.RemoteAddr, s.max_conns)
+			http.Error(w, "Too Many Connections", http.StatusServiceUnavailable)
+			return
+		}
+	}
+
 	// websocket upgrader
 	upgrader := &websocket.Upgrader{
 		HandshakeTimeout: s.timeout,
@@ -267,11 +284,13 @@ func (s *Websocket) serverHandle(w http.ResponseWriter, r *http.Request) {
 
 	conn.SetReadLimit(4 * 1024 * 1024) // 4MB max message
 
-	// publish conn for broadcasts + signal to connWriter
-	if !util.Send(s.server_conn, conn) || !util.Send(s.eio.Output, nil) {
+	// register conn for broadcasts and ensure cleanup when reader finishes
+	if !s.addConn(conn) {
+		conn.Close()
 		s.Warn().Msgf("%s: could not register new connection", r.RemoteAddr)
 		return
 	}
+	defer s.removeConn(conn)
 
 	// block on conn reader (closes conn on return)
 	err = s.connReader(conn, nil)
@@ -279,15 +298,11 @@ func (s *Websocket) serverHandle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Websocket) Stop() error {
-	util.Close(s.eio.Output)
-	if s.client_conn != nil {
-		s.client_conn.Close()
-	}
 	if s.srv != nil {
-		s.srv.Close()
+		s.srv.Close() // NB: no new conns, established ones stay
 	}
 	s.eio.InputClose()
-	s.eio.OutputClose()
+	s.eio.OutputClose() // NB: connWriter sends what is queued, then closes the conns
 	return nil
 }
 
@@ -300,6 +315,7 @@ func (s *Websocket) Run() (err error) {
 	conn_reader_done := make(chan error, 1)
 	if s.client_conn != nil {
 		go s.connReader(s.client_conn, conn_reader_done)
+		defer s.client_conn.Close() // NB: also unblocks the reader, and a stuck writer
 	}
 
 	// wait for signals
@@ -320,6 +336,13 @@ func (s *Websocket) Run() (err error) {
 		case <-s.Ctx.Done():
 			err := context.Cause(s.Ctx)
 			s.Debug().Err(err).Msg("context cancel")
+
+			// NB: the pipe may be done already, but we still have its output to send
+			s.eio.OutputClose()
+			select {
+			case <-conn_writer_done:
+			case <-time.After(3 * time.Second):
+			}
 			return err
 		}
 	}
@@ -364,61 +387,60 @@ func (s *Websocket) connReader(conn *websocket.Conn, done chan error) error {
 	}
 }
 
+func (s *Websocket) addConn(conn *websocket.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || (s.max_conns > 0 && len(s.conns) >= s.max_conns) {
+		return false
+	}
+	q := make(chan []byte, 1000)
+	s.conns[conn] = q
+	s.writers.Add(1)
+	go s.queueWriter(conn, q)
+	return true
+}
+
+func (s *Websocket) removeConn(conn *websocket.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removeConnLocked(conn)
+}
+
+func (s *Websocket) removeConnLocked(conn *websocket.Conn) {
+	if q, ok := s.conns[conn]; ok {
+		delete(s.conns, conn)
+		close(q)
+	}
+}
+
 func (s *Websocket) connWriter(done chan error) {
-	// conns maps connections to their send queues (nil for the critical client conn)
-	conns := make(map[*websocket.Conn]chan []byte)
 	defer func() {
-		util.Close(s.server_conn)
 		util.Close(s.eio.Output)
-		util.Close(done)
-		for _, q := range conns {
-			if q != nil {
-				close(q)
-			}
+		s.mu.Lock()
+		s.stopped = true
+		for conn, q := range s.conns {
+			delete(s.conns, conn)
+			close(q)
 		}
+		s.mu.Unlock()
+		s.writers.Wait()
+		util.Close(done)
 	}()
 
-	if s.client_conn != nil {
-		conns[s.client_conn] = nil
-	}
-	accept := func() {
-		for len(s.server_conn) > 0 {
-			conn := <-s.server_conn
-			q := make(chan []byte, 1000)
-			conns[conn] = q
-			go s.queueWriter(conn, q)
-		}
-	}
-	accept()
-
 	for bb := range s.eio.Output {
-		// signal to reload the server conns?
-		if bb == nil {
-			accept()
-			continue
-		}
-
-		// forget server conns whose writer failed
-		for len(s.dead_conn) > 0 {
-			conn := <-s.dead_conn
-			if q := conns[conn]; q != nil {
-				close(q)
-				delete(conns, conn)
-			}
-		}
-
 		// broadcast buf to all conns
 		buf := bytes.TrimSpace(bb.B)
-		var cp []byte // buf copy for queues
-		for conn, q := range conns {
-			if q == nil { // the critical client conn
-				if err := conn.WriteMessage(websocket.BinaryMessage, buf); err != nil {
-					util.Send(done, err)
-					return
-				}
-				continue
+		if s.client_conn != nil {
+			s.client_conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if err := s.client_conn.WriteMessage(websocket.BinaryMessage, buf); err != nil {
+				util.Send(done, err)
+				return
 			}
+		}
 
+		var cp []byte // buf copy for server queues
+		s.mu.Lock()
+		for conn, q := range s.conns {
 			// NB: never block the pipeline on (untrusted) server clients
 			if cp == nil {
 				cp = bytes.Clone(buf)
@@ -427,28 +449,33 @@ func (s *Websocket) connWriter(done chan error) {
 			case q <- cp:
 			default:
 				s.Warn().Msgf("%s: client too slow, disconnecting", conn.RemoteAddr())
-				close(q)
+				s.removeConnLocked(conn)
 				conn.Close()
-				delete(conns, conn)
 			}
 		}
+		s.mu.Unlock()
 
 		// re-use bb
 		s.eio.Put(bb)
+	}
+
+	// all sent, say goodbye
+	if s.client_conn != nil {
+		s.client_conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		s.client_conn.Close()
 	}
 }
 
 // queueWriter writes q to a server client conn, with a write deadline
 func (s *Websocket) queueWriter(conn *websocket.Conn, q chan []byte) {
+	defer s.writers.Done()
 	defer conn.Close()
 	for buf := range q {
 		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if err := conn.WriteMessage(websocket.BinaryMessage, buf); err != nil {
 			s.Warn().Err(err).Msgf("%s: write error", conn.RemoteAddr())
-			select {
-			case s.dead_conn <- conn: // NB: connWriter owns the conns map
-			default:
-			}
+			s.removeConn(conn)
 			return
 		}
 	}

@@ -162,8 +162,10 @@ func (s *Limit) onMsg(m *msg.Msg) bool {
 		}
 	}
 
-	// need to drop the whole message?
-	if rafter+uafter == 0 && rbefore+ubefore > 0 {
+	// need to drop the whole message? NB: not if anything is left, eg. in an address family we don't limit
+	if rafter+uafter == 0 && rbefore+ubefore > 0 &&
+		len(u.Reach) == 0 && len(u.Unreach) == 0 &&
+		!u.Attrs.Has(attrs.ATTR_MP_REACH) && !u.Attrs.Has(attrs.ATTR_MP_UNREACH) {
 		return false
 	}
 
@@ -235,24 +237,37 @@ func (s *Limit) checkReach(u *msg.Update) (before, after int) {
 			pp.Unlock()
 		}()
 
-		// check AS origin limit
-		if s.limit_origin > 0 && slices.Index(pp.origins, origin) < 0 {
-			po := lockCounter(s.origin, origin)
-			defer unlockCounter(s.origin, origin, po)
-
-			// can't add more to origin?
-			if po.counter >= s.limit_origin {
-				s.Event("origin", p.String(), origin, po.counter)
-				return true
-			}
-
-			// add to origin iff other checks ok
+		// remember the origin per direction; the prefix counts for each in the origin limit
+		d := u.Msg.Dir & 1
+		old, other := pp.origin[d], pp.origin[d^1]
+		if now := int64(origin); now != old {
+			// NB: deferred first, so it runs after po is unlocked (no lock-order deadlocks)
 			defer func() {
 				if !drop {
-					pp.origins = append(pp.origins, origin)
-					po.counter++
+					pp.origin[d] = now
+					if s.limit_origin > 0 && old >= 0 && old != other {
+						s.releaseOrigin(uint32(old))
+					}
 				}
 			}()
+
+			if s.limit_origin > 0 && now != other { // new origin for this prefix?
+				po := lockCounter(s.origin, origin)
+				defer unlockCounter(s.origin, origin, po)
+
+				// can't add more to origin?
+				if po.counter >= s.limit_origin {
+					s.Event("origin", p.String(), origin, po.counter)
+					return true
+				}
+
+				// add to origin iff other checks ok
+				defer func() {
+					if !drop {
+						po.counter++
+					}
+				}()
+			}
 		}
 
 		// check IP block limit
@@ -356,34 +371,35 @@ func (s *Limit) checkUnreach(u *msg.Update) (before, after int) {
 			return true
 		}
 
-		// remove from session
-		pp, ok := s.session.LoadAndDelete(p)
-		if pp == nil || !ok {
+		// get pp
+		pp, ok := s.session.Load(p)
+		if !ok {
 			return false // nothing to do
 		}
 
 		// wait for lock
 		pp.Lock()
-		defer func() {
-			pp.dropped = true
-			pp.Unlock()
-		}()
+		defer pp.Unlock()
 
-		// done already?
-		if pp.dropped || !pp.accepted {
+		// done already, or no route in this direction?
+		d := u.Msg.Dir & 1
+		old, other := pp.origin[d], pp.origin[d^1]
+		if pp.dropped || !pp.accepted || old < 0 {
 			return false
 		}
 
-		// remove from origins
-		if s.limit_origin > 0 {
-			for _, origin := range pp.origins {
-				if po, ok := s.origin.Load(origin); ok && po != nil {
-					po.Lock()
-					po.counter--
-					unlockCounter(s.origin, origin, po)
-				}
-			}
+		// remove from this direction
+		pp.origin[d] = -1
+		if s.limit_origin > 0 && old != other {
+			s.releaseOrigin(uint32(old))
 		}
+		if other >= 0 {
+			return false // still announced the other way
+		}
+
+		// remove from session
+		pp.dropped = true
+		s.session.Delete(p)
 
 		// remove from IP block
 		if s.limit_block > 0 {
@@ -422,17 +438,24 @@ func (s *Limit) checkUnreach(u *msg.Update) (before, after int) {
 	return before, after
 }
 
+// releaseOrigin takes one prefix off the origin counter
+func (s *Limit) releaseOrigin(origin uint32) {
+	if po, ok := s.origin.Load(origin); ok && po != nil {
+		po.Lock()
+		po.counter--
+		unlockCounter(s.origin, origin, po)
+	}
+}
+
 type limitPrefix struct {
 	sync.Mutex
 	accepted bool
 	dropped  bool
-	origins  []uint32
+	origin   [2]int64 // origin of the route in each direction, -1 = no route
 }
 
 func newLimitPrefix() (*limitPrefix, bool) {
-	return &limitPrefix{
-		origins: make([]uint32, 0, 1),
-	}, false
+	return &limitPrefix{origin: [2]int64{-1, -1}}, false
 }
 
 type limitCounter struct {

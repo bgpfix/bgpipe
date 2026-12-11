@@ -29,7 +29,7 @@ stage if you also want labeled, filter-based Prometheus counters.
 
 | Endpoint | Description |
 |----------|-------------|
-| `/` | Web dashboard: version, uptime, stage list, and links to the endpoints below |
+| `/` | Web dashboard: version, uptime, stage list (with secret flags and URL passwords redacted), and links to the endpoints below |
 | `/metrics` | Prometheus text format, covering all stages and the Go runtime |
 | `/hc` | JSON health check (`status`, `version`, `stages`, `uptime`) -- a liveness probe: always 200 while bgpipe runs |
 | `/ready` | JSON readiness check: 200 once the BGP session is established (KEEPALIVE seen in both directions) and the RPKI cache, if used, has data; 503 otherwise -- a readiness probe for pipelines with a BGP session |
@@ -54,8 +54,10 @@ bgpipe --http :8080 --http-auth '$BGPIPE_HTTP_AUTH' \
 ```
 
 NB: when `--pprof` is given a separate address (not `http`), that dedicated pprof server
-uses `--http-auth` if given (unless `--http-open`), and otherwise runs without
-authentication: a bare `:port` binds to `127.0.0.1` only.
+always enforces `--http-auth` if given (even when `--http-open` is also set). Without
+`--http-auth`, loopback addresses (a bare `:port` binds to `127.0.0.1`, plus `localhost` /
+`::1`) run without authentication, while non-loopback addresses refuse to start unless
+`--http-open` is set.
 
 ## Per-stage routes
 
@@ -76,10 +78,11 @@ If two stages resolve to the same slug, the second is suffixed with its pipeline
 
 `--pprof http` mounts the standard `net/http/pprof` handlers under `/debug/pprof/` on the
 same `--http` listener (subject to the same auth). `--pprof :6060` instead starts a
-dedicated pprof server on `127.0.0.1:6060` (use eg. `--pprof 0.0.0.0:6060` for all
-interfaces) -- convenient for a quick `go tool pprof` session. The
-`/debug/pprof/cmdline` handler is never mounted, as the command line may hold secrets
-(eg. `--http-auth`, `--md5`).
+dedicated pprof server on `127.0.0.1:6060` (non-loopback addresses such as
+`--pprof 0.0.0.0:6060` require `--http-auth`, or `--http-open`) -- convenient for a quick
+`go tool pprof` session. The `/debug/pprof/cmdline` handler is never mounted, and the `/`
+dashboard redacts secret-bearing flags (`--md5`, `--auth`, `--header`, `--http-auth`) and
+URL credentials.
 
 ```bash
 bgpipe --http :8080 --http-open --pprof http \

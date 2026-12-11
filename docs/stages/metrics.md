@@ -5,7 +5,7 @@ Count messages matching filter expressions and expose Prometheus metrics.
 ## Synopsis
 
 ```
-bgpipe --http :8080 [...] -- metrics [OPTIONS] [-A] [LABEL: FILTER] ...
+bgpipe --http :8080 [...] -- metrics [OPTIONS] [-A [LABEL: FILTER]... --]
 ```
 
 ## Description
@@ -21,7 +21,8 @@ summary at `/stage/metrics/`.
 
 ### Filter arguments
 
-Each positional argument defines a filter rule in the format `LABEL: FILTER`.
+Pass `-A` (`--args`) to supply filter arguments; each argument defines a filter
+rule in the format `LABEL: FILTER`.
 If no `: ` (colon-space) separator is present, the argument text is used as
 both label and filter expression. Labels are sanitized to `[a-z0-9_]` for
 Prometheus compatibility.

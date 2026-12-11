@@ -66,7 +66,7 @@ Replay an MRT file into a live BGP session:
 ```bash
 bgpipe \
     -- speaker --active --asn 65001 \
-    -- read --wait ESTABLISHED updates.mrt.gz \
+    -- read --wait ESTABLISHED --type UPDATE updates.mrt.gz \
     -- listen :179
 ```
 

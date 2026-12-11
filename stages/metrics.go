@@ -45,6 +45,7 @@ func NewMetrics(parent *core.StageBase) core.Stage {
 
 	o := &s.Options
 	o.Descr = "count messages matching filters (Prometheus metrics)"
+	o.Usage = "metrics [OPTIONS] [LABEL: FILTER] | metrics -A [LABEL: FILTER]... --"
 	o.Bidir = true
 	o.FilterIn = true
 

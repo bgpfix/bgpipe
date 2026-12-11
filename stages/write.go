@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bgpfix/bgpfix/bmp"
@@ -316,6 +317,17 @@ func publishNew(src, dst string) (string, error) {
 }
 
 func (s *Write) Run() error {
+	err := s.run()
+	if s.fpath == "-" && errors.Is(err, syscall.EPIPE) {
+		// NB: the reader is gone (eg. | head): stop quietly, as UNIX tools do
+		s.eio.OutputClose() // NB: unblock senders, Stop() won't be called after Run() returns
+		go s.P.Stop()
+		return nil
+	}
+	return err
+}
+
+func (s *Write) run() error {
 	// NB: writes are buffered, and flushed at least every 100ms
 	bw := bufio.NewWriterSize(s.wr, 64*1024) // NB: s.wr opened in Prepare()
 	flush := time.NewTicker(100 * time.Millisecond)

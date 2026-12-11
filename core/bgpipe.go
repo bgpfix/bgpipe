@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -92,6 +93,10 @@ func NewBgpipe(version string, repo ...map[string]NewStage) *Bgpipe {
 
 // Run configures and runs the bgpipe
 func (b *Bgpipe) Run() error {
+	// NB: closed last, so the hard timeout after a signal covers all cleanup below
+	done := make(chan struct{})
+	defer close(done)
+
 	// NB: covers the standalone --pprof server, started already in Configure
 	defer b.stopHTTP()
 
@@ -102,7 +107,9 @@ func (b *Bgpipe) Run() error {
 	}
 
 	// attach stages to pipe
-	if err := b.AttachStages(); err != nil {
+	if err := b.AttachStages(); errors.Is(err, ErrQuit) {
+		return nil
+	} else if err != nil {
 		b.Error().Err(err).Msg("could not attach stages to the pipe")
 		return errors.Join(ErrConfig, err)
 	}
@@ -132,8 +139,8 @@ func (b *Bgpipe) Run() error {
 		return errors.Join(ErrConfig, err)
 	}
 
-	// handle signals
-	go b.handleSignals()
+	// handle signals, until Run returns
+	go b.handleSignals(done)
 
 	// NB: close the outputs nobody reads now, as later it would race with the pipe
 	if !b.has_lread {
@@ -182,8 +189,11 @@ func (b *Bgpipe) stopStages() {
 	}
 }
 
-// handleSignals listens for OS signals
-func (b *Bgpipe) handleSignals() {
+// StopHardTimeout is the max time to stop after a signal, before exiting anyway
+var StopHardTimeout = 30 * time.Second
+
+// handleSignals listens for OS signals, until done is closed
+func (b *Bgpipe) handleSignals(done <-chan struct{}) {
 	// setup signal channel
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
@@ -195,9 +205,24 @@ func (b *Bgpipe) handleSignals() {
 		case <-b.Ctx.Done():
 			return
 		case sig := <-ch:
-			signal.Reset() // NB: reset to default behavior after first signal
-			b.Warn().Stringer("signal", sig).Msg("signal received, stopping...")
+			signal.Stop(ch) // NB: restore default behavior after first signal
+
+			// NB: a stage blocked in a syscall (eg. writing to a stuck pipe) can't be stopped;
+			// arm before logging, as stderr may be stuck too
+			hard := time.AfterFunc(StopHardTimeout, func() {
+				go b.Error().Msgf("could not stop in %s, exiting", StopHardTimeout)
+				time.Sleep(100 * time.Millisecond) // NB: best effort
+				os.Exit(1)
+			})
+			ev := b.Warn()
+			if sig == syscall.SIGPIPE {
+				ev = b.Debug() // NB: expected, eg. "| head"
+			}
+			ev.Stringer("signal", sig).Msg("signal received, stopping...")
+
 			b.stopStages() // NB: in order, so each stage drains into the next
+			<-done         // NB: until Run returns, then the hard timeout no longer applies
+			hard.Stop()
 			return
 		}
 	}
@@ -420,11 +445,11 @@ func (b *Bgpipe) StageDump(d meta.Dir, w io.Writer) (total int) {
 		pr(StyleBold, "%s", s.Name)
 		// pr(StyleGreen, " -%s", s.Dir)
 		if len(s.Flags) > 0 {
-			pr(StyleGreen, " %s", strings.Join(s.Flags, " "))
+			pr(StyleGreen, " %s", strings.Join(redactFlags(s.Flags), " "))
 		}
 		for _, arg := range s.Args {
 			pr(StyleNone, " ")
-			pr(StyleRed+StyleUnderline, "%s", arg)
+			pr(StyleRed+StyleUnderline, "%s", redactArg(arg))
 		}
 		pr(StyleNone, "\n")
 
@@ -470,4 +495,42 @@ func (b *Bgpipe) StageDump(d meta.Dir, w io.Writer) (total int) {
 	}
 
 	return total
+}
+
+func isSecretFlag(name string) bool {
+	switch name {
+	case "--md5", "--auth", "--header", "--http-auth":
+		return true
+	}
+	return false
+}
+
+// redactFlags returns a copy of flags with values of secret-bearing flags replaced by "REDACTED".
+func redactFlags(flags []string) []string {
+	out := make([]string, len(flags))
+	redactNext := false
+	for i, f := range flags {
+		k, v, eq := strings.Cut(f, "=")
+		switch {
+		case redactNext:
+			out[i], redactNext = "REDACTED", false
+		case eq && isSecretFlag(k):
+			out[i] = k + "=REDACTED"
+		case eq && strings.HasPrefix(k, "-"):
+			out[i] = k + "=" + redactArg(v)
+		default:
+			out[i], redactNext = redactArg(f), isSecretFlag(f)
+		}
+	}
+	return out
+}
+
+// redactArg masks userinfo credentials in URL arguments while leaving other arguments unchanged.
+func redactArg(arg string) string {
+	if strings.Contains(arg, "://") {
+		if u, err := url.Parse(arg); err == nil && u.User != nil {
+			return u.Redacted()
+		}
+	}
+	return arg
 }

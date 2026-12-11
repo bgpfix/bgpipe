@@ -20,8 +20,10 @@ such as prefix, AS path, communities, and tags. See the
 [Message Filters](../filters.md) reference for complete syntax.
 
 It filters the messages it reads (see [direction](index.md#direction)), or both
-directions with `-LR`. It matches UPDATE messages by
-default; non-UPDATE messages (OPEN, KEEPALIVE, NOTIFICATION) are dropped unless explicitly allowed.
+directions with `-LR`. UPDATE-only filter attributes evaluate to false on
+non-UPDATE messages (OPEN, KEEPALIVE, NOTIFICATION), so **grep** drops them
+unless explicitly allowed (e.g. with `--if update` or `!update || ...`), while
+**drop** keeps them.
 
 With `--withdraw`, an UPDATE that would be dropped is turned into a withdrawal
 of all its prefixes instead ("treat-as-withdraw", [RFC 7606](https://datatracker.ietf.org/doc/html/rfc7606)),
@@ -85,7 +87,7 @@ Kill the session if a default route is announced:
 ```bash
 bgpipe \
     -- connect 192.0.2.1 \
-    -- grep --kill-match 'prefix == 0.0.0.0/0' \
+    -- drop --kill-match 'prefix == 0.0.0.0/0' \
     -- connect 10.0.0.1
 ```
 

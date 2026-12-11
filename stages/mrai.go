@@ -28,6 +28,7 @@ type mraiPeer struct {
 	msgs  []*msg.Msg               // taken UPDATEs, in order of arrival
 	last  map[nlri.Prefix]*msg.Msg // the last announcement of each prefix
 	since time.Time                // message time of the first one
+	first time.Time                // wall-clock time of the first one
 	clock time.Time                // the latest message time
 	seen  time.Time                // when the latest message arrived
 }
@@ -79,6 +80,8 @@ func (s *Mrai) flush(all bool) {
 		if all || time.Since(sp.seen) > s.window {
 			s.emit(sp)
 			delete(s.peers, key)
+		} else if len(sp.msgs) > 0 && time.Since(sp.first) >= s.window {
+			s.emit(sp)
 		}
 	}
 }
@@ -100,8 +103,8 @@ func (s *Mrai) onMsg(m *msg.Msg) bool {
 		sp.clock = m.Time
 	}
 
-	// window over? send what it held, before m
-	if len(sp.msgs) > 0 && !sp.clock.Before(sp.since.Add(s.window)) {
+	// window over? send what it held, before m (wall-clock cap defeats future/frozen m.Time)
+	if len(sp.msgs) > 0 && (!sp.clock.Before(sp.since.Add(s.window)) || !sp.seen.Before(sp.first.Add(s.window))) {
 		s.emit(sp)
 	}
 
@@ -118,6 +121,7 @@ func (s *Mrai) onMsg(m *msg.Msg) bool {
 	default: // announcement: hold
 		if len(sp.msgs) == 0 {
 			sp.since = sp.clock
+			sp.first = sp.seen
 		}
 		sp.msgs = append(sp.msgs, m)
 		for _, p := range pfx {
