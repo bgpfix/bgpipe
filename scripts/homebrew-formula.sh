@@ -44,7 +44,6 @@ cat <<EOF
 class Bgpipe < Formula
   desc "BGP reverse proxy, firewall, and pipeline processor"
   homepage "https://bgpipe.org/"
-  version "${VER}"
   license "MIT"
 
   on_macos do
@@ -72,7 +71,7 @@ class Bgpipe < Formula
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/bgpipe --version")
+    assert_match version.to_s, shell_output("#{bin}/bgpipe --version 2>&1")
   end
 end
 EOF
