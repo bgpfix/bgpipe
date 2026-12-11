@@ -315,6 +315,7 @@ func (s *Websocket) Run() (err error) {
 	conn_reader_done := make(chan error, 1)
 	if s.client_conn != nil {
 		go s.connReader(s.client_conn, conn_reader_done)
+		defer s.client_conn.Close() // NB: also unblocks the reader, and a stuck writer
 	}
 
 	// wait for signals
