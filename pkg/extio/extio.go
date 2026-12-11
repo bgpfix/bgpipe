@@ -602,15 +602,10 @@ func (eio *Extio) ReadBuf(buf []byte, cb pipe.CallbackFunc) (read_err error) {
 		}
 	} else if eio.opt_mrt { // MRT message(s)
 		_, err := eio.mrt.WriteFunc(buf, check)
-		for eio.opt_pardon && err != nil && err != io.ErrUnexpectedEOF && !errors.Is(err, pipe.ErrInClosed) {
+		for eio.opt_pardon && err != nil && !errors.Is(err, pipe.ErrInClosed) {
 			_, err = eio.mrt.WriteFunc(nil, check) // NB: the rest of buf, buffered after the error
 		}
-		switch err {
-		case nil:
-			break // success
-		case io.ErrUnexpectedEOF:
-			return nil // wait for more
-		default:
+		if err != nil {
 			read_err = err
 		}
 	} else if eio.opt_bmp || eio.opt_obmp { // BMP/OBMP message(s)

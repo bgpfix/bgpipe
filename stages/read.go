@@ -38,10 +38,11 @@ type Read struct {
 	onMsg   func(*msg.Msg) bool // for each message, false drops it
 	skipBad bool                // warn and skip files that fail, instead of stopping
 
-	mu    sync.Mutex    // guards fh and close (Stop runs concurrently with Run)
-	fh    io.ReadCloser // can be *os.File or http.Response.Body
-	rd    io.Reader
-	close func() // function to close decompressor, if needed
+	mu     sync.Mutex    // guards fh and close (Stop runs concurrently with Run)
+	client *http.Client  // shared HTTP client, reuses connections across URLs
+	fh     io.ReadCloser // can be *os.File or http.Response.Body
+	rd     io.Reader
+	close  func() // function to close decompressor, if needed
 }
 
 func NewRead(parent *core.StageBase) core.Stage {
@@ -151,11 +152,13 @@ func (s *Read) open() error {
 			return err
 		}
 		// NB: the body is a stream (no total timeout), but don't hang on a dead server;
-		// one transport per URL, so don't leave its idle connection behind
-		tr := http.DefaultTransport.(*http.Transport).Clone()
-		tr.ResponseHeaderTimeout = 30 * time.Second
-		tr.DisableKeepAlives = true
-		resp, err := (&http.Client{Transport: tr}).Do(req)
+		// reuse one client across URLs so consecutive archive files keep TLS connections alive
+		if s.client == nil {
+			tr := http.DefaultTransport.(*http.Transport).Clone()
+			tr.ResponseHeaderTimeout = 30 * time.Second
+			s.client = &http.Client{Transport: tr}
+		}
+		resp, err := s.client.Do(req)
 		if err != nil {
 			return err
 		} else if resp.StatusCode != 200 {
@@ -234,6 +237,12 @@ func (s *Read) open() error {
 }
 
 func (s *Read) Run() error {
+	defer func() {
+		if s.client != nil {
+			s.client.CloseIdleConnections()
+		}
+	}()
+
 	for i, p := range s.paths {
 		if s.onPath != nil {
 			s.onPath(i)
@@ -259,6 +268,9 @@ func (s *Read) Run() error {
 		s.closeFile()
 		if err != nil && !s.skip(p, err) {
 			return err
+		}
+		if err == nil && i+1 < len(s.paths) {
+			s.eio.ResetInput()
 		}
 	}
 	return nil

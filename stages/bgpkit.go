@@ -134,10 +134,10 @@ func (s *Bgpkit) Attach() error {
 		k.Set("type", []string{})
 	}
 
-	// NB: apply --no-time and --no-tags in check(), after trimming to the time range
+	// NB: apply --no-time in check() after trimming to the time range;
+	// keep --no-tags enabled in extio so the MRT parser skips tag construction
 	s.notime, s.notags = k.Bool("no-time"), k.Bool("no-tags")
 	k.Set("no-time", false)
-	k.Set("no-tags", false)
 
 	// NB: quit before the pipe starts, so nothing else happens; --explain wins, without the broker
 	if k.Bool("dry-run") && !s.B.K.Bool("explain") {
@@ -152,8 +152,7 @@ func (s *Bgpkit) Attach() error {
 			if f.Rib {
 				typ = "rib"
 			}
-			fmt.Printf("%s %-7s %-12s %8s %s\n", f.Start.Format(time.RFC3339), typ,
-				strings.TrimPrefix(f.Collector, "route-views."), size, f.URL)
+			fmt.Printf("%s %-7s %-12s %8s %s\n", f.Start.Format(time.RFC3339), typ, f.Collector, size, f.URL)
 		}
 		return core.ErrQuit
 	}
@@ -195,7 +194,12 @@ func (s *Bgpkit) find() error {
 	var size int64
 	var ribs int
 	s.files, s.paths = files, nil
-	for _, f := range files {
+	for i := range files {
+		files[i].Collector = strings.TrimPrefix(files[i].Collector, "route-views.") // NB: as in rv-live
+		f := &files[i]
+		if err := checkBrokerURL(f.URL); err != nil {
+			return fmt.Errorf("%s: %w", s.name, err)
+		}
 		s.paths = append(s.paths, f.URL)
 		size += f.Size
 		if f.Rib {
@@ -209,6 +213,16 @@ func (s *Bgpkit) find() error {
 	ev.Msgf("found files for %s .. %s", s.start.Format(time.RFC3339), s.end.Format(time.RFC3339))
 	if ribs == 0 && s.dumpType == "rib-updates" {
 		s.Warn().Msg("no RIB dumps in the time range: RIPE RIS makes them every 8h (00:00, 08:00, 16:00 UTC), RouteViews every 2h")
+	}
+	return nil
+}
+
+// checkBrokerURL validates that a broker-returned file URL uses http or https with a host,
+// preventing untrusted brokers from pointing Read at local files or stdin ("-").
+func checkBrokerURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid broker file URL %q", raw)
 	}
 	return nil
 }
@@ -368,10 +382,8 @@ func (s *Bgpkit) check(m *msg.Msg) bool {
 	if s.notime {
 		m.Time = time.Now().UTC()
 	}
-	if s.notags {
-		m.Tags.Reset()
-	} else {
-		m.Tags.Collector = strings.TrimPrefix(f.Collector, "route-views.") // NB: as in rv-live
+	if !s.notags {
+		m.Tags.Collector = f.Collector
 	}
 	return true
 }
@@ -383,7 +395,11 @@ func brokerRange(start, end, dur string, now time.Time) (t0, t1 time.Time, err e
 		if days, ok := strings.CutSuffix(dur, "d"); ok {
 			var n int
 			n, err = strconv.Atoi(days)
-			d = time.Duration(n) * 24 * time.Hour
+			if n <= 0 || n > 100000 {
+				d = 0
+			} else {
+				d = time.Duration(n) * 24 * time.Hour
+			}
 		} else {
 			d, err = time.ParseDuration(dur)
 		}

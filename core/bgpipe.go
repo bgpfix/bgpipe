@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -204,7 +205,7 @@ func (b *Bgpipe) handleSignals(done <-chan struct{}) {
 		case <-b.Ctx.Done():
 			return
 		case sig := <-ch:
-			signal.Reset() // NB: reset to default behavior after first signal
+			signal.Stop(ch) // NB: restore default behavior after first signal
 
 			// NB: a stage blocked in a syscall (eg. writing to a stuck pipe) can't be stopped;
 			// arm before logging, as stderr may be stuck too
@@ -440,11 +441,11 @@ func (b *Bgpipe) StageDump(d meta.Dir, w io.Writer) (total int) {
 		pr(StyleBold, "%s", s.Name)
 		// pr(StyleGreen, " -%s", s.Dir)
 		if len(s.Flags) > 0 {
-			pr(StyleGreen, " %s", strings.Join(s.Flags, " "))
+			pr(StyleGreen, " %s", strings.Join(redactFlags(s.Flags), " "))
 		}
 		for _, arg := range s.Args {
 			pr(StyleNone, " ")
-			pr(StyleRed+StyleUnderline, "%s", arg)
+			pr(StyleRed+StyleUnderline, "%s", redactArg(arg))
 		}
 		pr(StyleNone, "\n")
 
@@ -490,4 +491,46 @@ func (b *Bgpipe) StageDump(d meta.Dir, w io.Writer) (total int) {
 	}
 
 	return total
+}
+
+func isSecretFlag(name string) bool {
+	switch name {
+	case "--md5", "--auth", "--header", "--http-auth":
+		return true
+	}
+	return false
+}
+
+// redactFlags returns a copy of flags with values of secret-bearing flags replaced by "REDACTED".
+func redactFlags(flags []string) []string {
+	out := make([]string, len(flags))
+	redactNext := false
+	for i, f := range flags {
+		if redactNext {
+			out[i] = "REDACTED"
+			redactNext = false
+			continue
+		}
+		if k, _, ok := strings.Cut(f, "="); ok && isSecretFlag(k) {
+			out[i] = k + "=REDACTED"
+			continue
+		}
+		if isSecretFlag(f) {
+			out[i] = f
+			redactNext = true
+			continue
+		}
+		out[i] = f
+	}
+	return out
+}
+
+// redactArg masks userinfo credentials in URL arguments while leaving other arguments unchanged.
+func redactArg(arg string) string {
+	if strings.Contains(arg, "://") {
+		if u, err := url.Parse(arg); err == nil && u.User != nil {
+			return u.Redacted()
+		}
+	}
+	return arg
 }

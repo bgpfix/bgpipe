@@ -79,6 +79,7 @@ func TestBrokerRange(t *testing.T) {
 		{"2026-11-20", "2026-11-20", ""},   // empty
 		{"2026-11-20", "", "-1h"},
 		{"2026-11-20", "", "xd"},
+		{"", "", "999999999d"},
 		{"bad", "", "1h"},
 	} {
 		_, _, err := brokerRange(tc[0], tc[1], tc[2], now)
@@ -180,19 +181,19 @@ func TestBrokerFiles(t *testing.T) {
 	s.start, s.end = ts(8, 0), ts(10, 0)
 	s.search = func() ([]brokerFile, error) {
 		return []brokerFile{
-			{URL: "upd-0745", Start: ts(7, 45), End: ts(8, 0)},             // ends at the start: out
-			{URL: "upd-0755", Start: ts(7, 55), End: ts(8, 0)},             // ends at the start: out
-			{URL: "upd-0750", Start: ts(7, 50), End: ts(8, 5)},             // overlaps the start: in
-			{URL: "upd-0800", Start: ts(8, 0), End: ts(8, 15)},             // in
-			{URL: "rib-0800", Start: ts(8, 0), End: ts(8, 2), Rib: true},   // in, first at 08:00
-			{URL: "rib-0600", Start: ts(6, 0), End: ts(6, 2), Rib: true},   // before the start: out
-			{URL: "upd-0955", Start: ts(9, 55), End: ts(10, 0)},            // in
-			{URL: "upd-1000", Start: ts(10, 0), End: ts(10, 5)},            // at the end: out
-			{URL: "rib-1000", Start: ts(10, 0), End: ts(10, 2), Rib: true}, // at the end: out
+			{URL: "http://x/upd-0745", Start: ts(7, 45), End: ts(8, 0)},             // ends at the start: out
+			{URL: "http://x/upd-0755", Start: ts(7, 55), End: ts(8, 0)},             // ends at the start: out
+			{URL: "http://x/upd-0750", Start: ts(7, 50), End: ts(8, 5)},             // overlaps the start: in
+			{URL: "http://x/upd-0800", Start: ts(8, 0), End: ts(8, 15)},             // in
+			{URL: "http://x/rib-0800", Start: ts(8, 0), End: ts(8, 2), Rib: true},   // in, first at 08:00
+			{URL: "http://x/rib-0600", Start: ts(6, 0), End: ts(6, 2), Rib: true},   // before the start: out
+			{URL: "http://x/upd-0955", Start: ts(9, 55), End: ts(10, 0)},            // in
+			{URL: "http://x/upd-1000", Start: ts(10, 0), End: ts(10, 5)},            // at the end: out
+			{URL: "http://x/rib-1000", Start: ts(10, 0), End: ts(10, 2), Rib: true}, // at the end: out
 		}, nil
 	}
 	require.NoError(t, s.Prepare())
-	require.Equal(t, []string{"upd-0750", "rib-0800", "upd-0800", "upd-0955"}, s.paths)
+	require.Equal(t, []string{"http://x/upd-0750", "http://x/rib-0800", "http://x/upd-0800", "http://x/upd-0955"}, s.paths)
 
 	s.search = func() ([]brokerFile, error) { return nil, nil }
 	require.ErrorContains(t, s.Prepare(), "no files found")
@@ -330,4 +331,43 @@ func TestBgpkitDryRun(t *testing.T) {
 	os.Stdout = stdout
 	require.NoError(t, err)
 	require.False(t, searched)
+}
+
+func TestBgpkitRejectsNonHTTPURL(t *testing.T) {
+	for _, bad := range []string{"/etc/passwd", "-", "file:///etc/passwd", "http://"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"total":1,"data":[{"ts_start":"2026-12-06T00:00:00","ts_end":"2026-12-06T00:05:00","collector_id":"rrc00","data_type":"updates","url":%q}],"error":null}`, bad)
+		}))
+		s := testBgpkit(t, "bgpkit", srv.URL+"/v3/broker")
+		err := s.find()
+		srv.Close()
+		require.Error(t, err, "bad URL %q should be rejected", bad)
+	}
+}
+
+// --no-tags drops both MRT peer tags and COLLECTOR
+func TestBgpkitNoTags(t *testing.T) {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	zw.Write(mrtKeepalive(1)) // NB: at 2025-10-27T23:28Z, PeerAS=65001
+	zw.Close()
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/broker/search":
+			fmt.Fprintf(w, `{"total":1,"data":[{"ts_start":"2025-10-27T23:25:00","ts_end":"2025-10-27T23:30:00","collector_id":"rrc00","data_type":"updates","url":"%s/1.gz"}]}`, srv.URL)
+		case "/1.gz":
+			w.Write(b.Bytes())
+		}
+	}))
+	defer srv.Close()
+
+	out := filepath.Join(t.TempDir(), "out.json")
+	runBgpipe(t, "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--type", "all", "--no-tags", "--", "write", out)
+	buf, err := os.ReadFile(out)
+	require.NoError(t, err)
+	line := strings.TrimSpace(string(buf))
+	require.Contains(t, line, "KEEPALIVE")
+	require.True(t, strings.HasSuffix(line, ",{}]"), "got %s", line)
 }
