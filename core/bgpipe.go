@@ -214,7 +214,11 @@ func (b *Bgpipe) handleSignals(done <-chan struct{}) {
 				time.Sleep(100 * time.Millisecond) // NB: best effort
 				os.Exit(1)
 			})
-			b.Warn().Stringer("signal", sig).Msg("signal received, stopping...")
+			ev := b.Warn()
+			if sig == syscall.SIGPIPE {
+				ev = b.Debug() // NB: expected, eg. "| head"
+			}
+			ev.Stringer("signal", sig).Msg("signal received, stopping...")
 
 			b.stopStages() // NB: in order, so each stage drains into the next
 			<-done         // NB: until Run returns, then the hard timeout no longer applies

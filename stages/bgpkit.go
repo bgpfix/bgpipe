@@ -161,7 +161,8 @@ func (s *Bgpkit) Attach() error {
 }
 
 func (s *Bgpkit) Prepare() error {
-	return s.find() // NB: Run opens the files
+	s.vet = s.checkBrokerURL // NB: redirects too
+	return s.find()          // NB: Run opens the files
 }
 
 // find queries the broker, and sets s.files and s.paths to the files to read, in order

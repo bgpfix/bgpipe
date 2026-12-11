@@ -71,6 +71,9 @@ func TestTtlDualStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
+	if l.Addr().(*net.TCPAddr).IP.To4() != nil {
+		t.Skip("no IPv6 on this host")
+	}
 
 	rc, err := l.(*net.TCPListener).SyscallConn()
 	if err != nil {

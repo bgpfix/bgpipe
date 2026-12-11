@@ -38,9 +38,10 @@ type Read struct {
 	onMsg   func(*msg.Msg) bool // for each message, false drops it
 	skipBad bool                // warn and skip files that fail, instead of stopping
 
-	mu     sync.Mutex    // guards fh and close (Stop runs concurrently with Run)
-	client *http.Client  // shared HTTP client, reuses connections across URLs
-	fh     io.ReadCloser // can be *os.File or http.Response.Body
+	mu     sync.Mutex         // guards fh and close (Stop runs concurrently with Run)
+	client *http.Client       // shared HTTP client, reuses connections across URLs
+	vet    func(string) error // iff set, must accept the URL of each redirect
+	fh     io.ReadCloser      // can be *os.File or http.Response.Body
 	rd     io.Reader
 	close  func() // function to close decompressor, if needed
 }
@@ -157,6 +158,14 @@ func (s *Read) open() error {
 			tr := http.DefaultTransport.(*http.Transport).Clone()
 			tr.ResponseHeaderTimeout = 30 * time.Second
 			s.client = &http.Client{Transport: tr}
+			if s.vet != nil {
+				s.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+					if len(via) >= 10 {
+						return errors.New("stopped after 10 redirects")
+					}
+					return s.vet(req.URL.String())
+				}
+			}
 		}
 		resp, err := s.client.Do(req)
 		if err != nil {

@@ -252,4 +252,19 @@ func TestLimitOriginPerDirection(t *testing.T) {
 	if !announce(dir.DIR_L, "10.2.0.0/24", 65002) {
 		t.Errorf("65002 was replaced, its slot must be free")
 	}
+
+	// a withdrawal releases only its direction
+	withdraw := func(d dir.Dir, pfx string) {
+		m := limitUpdate(false, pfx, 0)
+		m.Dir = d
+		s.onMsg(m)
+	}
+	withdraw(dir.DIR_R, "10.0.0.0/24")
+	if announce(dir.DIR_L, "10.3.0.0/24", 65001) || s.session.Size() != 2 {
+		t.Errorf("the route in the other direction must stay counted")
+	}
+	withdraw(dir.DIR_L, "10.0.0.0/24")
+	if !announce(dir.DIR_L, "10.3.0.0/24", 65001) {
+		t.Errorf("65001 has no routes left, its slot must be free")
+	}
 }

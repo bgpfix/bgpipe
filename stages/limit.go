@@ -237,21 +237,21 @@ func (s *Limit) checkReach(u *msg.Update) (before, after int) {
 			pp.Unlock()
 		}()
 
-		// check AS origin limit: the prefix counts for its latest origin in each direction
+		// remember the origin per direction; the prefix counts for each in the origin limit
 		d := u.Msg.Dir & 1
 		old, other := pp.origin[d], pp.origin[d^1]
-		if now := int64(origin); s.limit_origin > 0 && now != old {
+		if now := int64(origin); now != old {
 			// NB: deferred first, so it runs after po is unlocked (no lock-order deadlocks)
 			defer func() {
 				if !drop {
 					pp.origin[d] = now
-					if old >= 0 && old != other {
+					if s.limit_origin > 0 && old >= 0 && old != other {
 						s.releaseOrigin(uint32(old))
 					}
 				}
 			}()
 
-			if now != other { // new origin for this prefix?
+			if s.limit_origin > 0 && now != other { // new origin for this prefix?
 				po := lockCounter(s.origin, origin)
 				defer unlockCounter(s.origin, origin, po)
 
@@ -371,30 +371,35 @@ func (s *Limit) checkUnreach(u *msg.Update) (before, after int) {
 			return true
 		}
 
-		// remove from session
-		pp, ok := s.session.LoadAndDelete(p)
-		if pp == nil || !ok {
+		// get pp
+		pp, ok := s.session.Load(p)
+		if !ok {
 			return false // nothing to do
 		}
 
 		// wait for lock
 		pp.Lock()
-		defer func() {
-			pp.dropped = true
-			pp.Unlock()
-		}()
+		defer pp.Unlock()
 
-		// done already?
-		if pp.dropped || !pp.accepted {
+		// done already, or no route in this direction?
+		d := u.Msg.Dir & 1
+		old, other := pp.origin[d], pp.origin[d^1]
+		if pp.dropped || !pp.accepted || old < 0 {
 			return false
 		}
 
-		// remove from origins
-		for i, o := range pp.origin {
-			if o >= 0 && (i == 0 || o != pp.origin[0]) {
-				s.releaseOrigin(uint32(o))
-			}
+		// remove from this direction
+		pp.origin[d] = -1
+		if s.limit_origin > 0 && old != other {
+			s.releaseOrigin(uint32(old))
 		}
+		if other >= 0 {
+			return false // still announced the other way
+		}
+
+		// remove from session
+		pp.dropped = true
+		s.session.Delete(p)
 
 		// remove from IP block
 		if s.limit_block > 0 {
@@ -446,7 +451,7 @@ type limitPrefix struct {
 	sync.Mutex
 	accepted bool
 	dropped  bool
-	origin   [2]int64 // counted origin per direction, -1 = none
+	origin   [2]int64 // origin of the route in each direction, -1 = no route
 }
 
 func newLimitPrefix() (*limitPrefix, bool) {
