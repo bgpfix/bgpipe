@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1628,14 +1684,15 @@
 <h1 id="listen">listen<a class="headerlink" href="#listen" title="Permanent link">&para;</a></h1>
 <p>Accept an incoming BGP connection over TCP.</p>
 <h2 id="synopsis">Synopsis<a class="headerlink" href="#synopsis" title="Permanent link">&para;</a></h2>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bgpipe [...] -- listen [OPTIONS] [ADDR]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bgpipe [...] -- listen [OPTIONS] ADDR
 </span></code></pre></div>
 <h2 id="description">Description<a class="headerlink" href="#description" title="Permanent link">&para;</a></h2>
 <p>The <strong>listen</strong> stage binds to a local TCP address and waits for a single
 incoming BGP connection. It is both a producer and a consumer: it reads BGP
 messages from the connected client and writes pipeline messages back to it.</p>
-<p>The optional <em>ADDR</em> argument specifies the listen address as <code>host:port</code>,
-<code>:port</code>, or <code>host</code>. Defaults to <code>:179</code> (all interfaces, standard BGP port).</p>
+<p>The <em>ADDR</em> argument specifies the listen address as <code>host:port</code>,
+<code>:port</code>, or <code>host</code> (port defaults to <code>179</code>; pass <code>:179</code> to bind all interfaces
+on the standard BGP port).</p>
 <p>Once a client connects, the listener closes and no further connections are
 accepted. By default <em>any</em> source address may connect first, so in production
 always restrict it with <code>--peer</code> (and ideally <code>--md5</code>): connections from other

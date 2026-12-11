@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1725,10 +1781,12 @@ since basic auth over plain <code>ws://</code> sends the credentials in the clea
 In server mode with <code>wss://</code>, both <code>--cert</code> and <code>--key</code> are required.</p>
 <p>Server clients never block the pipeline: each client has its own send
 queue (1000 messages) and a 10s write deadline, and a client that falls
-behind is disconnected. In client mode, the single remote server is
-assumed trusted, and a slow server slows down the pipeline (backpressure).</p>
+behind is disconnected. Up to 100 concurrent clients are accepted by default
+(<code>--max-conns</code>, <code>0</code> for unlimited); excess connections get HTTP 503. In client
+mode, the single remote server is assumed trusted, and a slow server slows
+down the pipeline (backpressure).</p>
 <p>In <strong>client mode</strong> (default), the stage connects to a single remote server.
-Use <code>--retry</code> to automatically reconnect on connection failures.</p>
+Use <code>--retry</code> to retry the initial connection on temporary errors.</p>
 <p>Incoming messages from WebSocket peers are tagged with <code>websocket/remote</code>
 containing the remote address, which can be used in downstream
 <a href="../../filters/">filters</a> (e.g., <code>tag[websocket/remote] ~ "10.0."</code>).</p>
@@ -1768,13 +1826,19 @@ operation with <code>-LR</code>.</p>
 <td><code>--retry</code></td>
 <td>bool</td>
 <td><code>false</code></td>
-<td>Retry client connection on errors</td>
+<td>Retry initial client connection on temporary errors</td>
 </tr>
 <tr>
 <td><code>--retry-max</code></td>
 <td>int</td>
 <td><code>0</code></td>
 <td>Max retry attempts; 0 means unlimited</td>
+</tr>
+<tr>
+<td><code>--max-conns</code></td>
+<td>int</td>
+<td><code>100</code></td>
+<td>With <code>--listen</code>: max concurrent connections; 0 means unlimited</td>
 </tr>
 </tbody>
 </table>
@@ -1921,7 +1985,7 @@ operation with <code>-LR</code>.</p>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span>--<span class="w"> </span>websocket<span class="w"> </span>-LR<span class="w"> </span>--listen<span class="w"> </span>--open<span class="w"> </span>--write<span class="w"> </span>--copy<span class="w"> </span>ws://127.0.0.1:8080/bgp<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">    </span>--<span class="w"> </span>connect<span class="w"> </span><span class="m">10</span>.0.0.1
 </span></code></pre></div>
-<p>Client with retry (reconnects on disconnection):</p>
+<p>Client with retry (retries initial connection on temporary errors):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>bgpipe<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>--<span class="w"> </span>connect<span class="w"> </span><span class="m">192</span>.0.2.1<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">    </span>--<span class="w"> </span>websocket<span class="w"> </span>-LR<span class="w"> </span>--retry<span class="w"> </span>wss://monitor.example.com/bgp<span class="w"> </span><span class="se">\</span>

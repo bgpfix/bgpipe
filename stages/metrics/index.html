@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1728,7 +1784,7 @@
 <h1 id="metrics">metrics<a class="headerlink" href="#metrics" title="Permanent link">&para;</a></h1>
 <p>Count messages matching filter expressions and expose Prometheus metrics.</p>
 <h2 id="synopsis">Synopsis<a class="headerlink" href="#synopsis" title="Permanent link">&para;</a></h2>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bgpipe --http :8080 [...] -- metrics [OPTIONS] [-A] [LABEL: FILTER] ...
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bgpipe --http :8080 [...] -- metrics [OPTIONS] [-A [LABEL: FILTER]... --]
 </span></code></pre></div>
 <h2 id="description">Description<a class="headerlink" href="#description" title="Permanent link">&para;</a></h2>
 <p>The <strong>metrics</strong> stage counts BGP messages flowing through the pipeline
@@ -1739,7 +1795,8 @@ user-defined filter expressions with labeled counters.</p>
 serves all Prometheus metrics in text format. The stage also mounts a JSON
 summary at <code>/stage/metrics/</code>.</p>
 <h3 id="filter-arguments">Filter arguments<a class="headerlink" href="#filter-arguments" title="Permanent link">&para;</a></h3>
-<p>Each positional argument defines a filter rule in the format <code>LABEL: FILTER</code>.
+<p>Pass <code>-A</code> (<code>--args</code>) to supply filter arguments; each argument defines a filter
+rule in the format <code>LABEL: FILTER</code>.
 If no <code>:</code> (colon-space) separator is present, the argument text is used as
 both label and filter expression. Labels are sanitized to <code>[a-z0-9_]</code> for
 Prometheus compatibility.</p>

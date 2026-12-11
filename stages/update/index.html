@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1892,8 +1948,9 @@ ignored. <code>--del-com*</code> runs after <code>--add-com*</code>.</p>
 </tbody>
 </table>
 <p><code>--prepend-first</code> is applied before <code>--prepend</code>, eg. <code>--prepend-first 2
---prepend 65000</code> turns <code>3549 3356</code> into <code>65000 3549 3549 3549 3356</code>. AS_SET
-segments are left as-is. All AS_PATH actions assume 4-byte ASN sessions (the
+--prepend 65000</code> turns <code>3549 3356</code> into <code>65000 3549 3549 3549 3356</code> (prepending
+leaves AS_SET segments as-is, while <code>--strip-private</code> also strips private ASNs
+from AS_SET segments). All AS_PATH actions assume 4-byte ASN sessions (the
 norm): on legacy 2-byte sessions, AS4_PATH is not modified.</p>
 <h3 id="other-attributes">Other attributes<a class="headerlink" href="#other-attributes" title="Permanent link">&para;</a></h3>
 <table>

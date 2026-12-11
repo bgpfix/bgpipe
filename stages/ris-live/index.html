@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1645,7 +1701,8 @@ Each message is <a href="../../tags/">tagged</a> with <code>PEER_IP</code>, <cod
 <p>Connection retries are enabled by default, and the wait before a reconnect
 resets after a session of over 30 seconds. The stage reconnects if the stream
 falls behind by more than <code>--delay-err</code>. Individual old messages from a backlogged
-peer do not count. Errors reported by RIS Live, for example when the client
+peer do not count, and the check starts <code>--delay-err</code> after connecting, which lets
+an initial backlog flush. Errors reported by RIS Live, for example when the client
 reads too slowly, appear in the log.</p>
 <p>Use <code>--sub</code> to pass a
 <a href="https://ris-live.ripe.net/manual/#ris_subscribe">RIS Live subscription filter</a>

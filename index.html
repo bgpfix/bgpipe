@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="bgpipe is an open-source BGP reverse proxy and pipeline processor - filter, transform, and monitor live BGP sessions with RPKI validation, JSON translation, MRT processing, and many composable stages.">
+        <meta name="description" content="bgpipe is an open-source BGP reverse proxy and pipeline processor - filter, transform, and monitor live BGP sessions and historical RIPE RIS / RouteViews archives (BGPStream & BGPKIT compatible) with RPKI validation, JSON translation, and composable stages.">
       
       
       
@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -557,6 +557,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="stages/bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="stages/bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1625,7 +1681,7 @@
 <p><strong>bgpipe</strong> is an open-source tool that processes <a href="https://en.wikipedia.org/wiki/Border_Gateway_Protocol">BGP</a> messages
 through a pipeline of composable stages - <a href="https://www.youtube.com/watch?v=Y-YCYXGF_UY"><em>bridging the gaps</em></a> between monitoring and control.</p>
 <p>Usually, bgpipe sits between routers as a transparent proxy, auditing, filtering, and transforming BGP sessions on the fly.
-The same pipeline works on MRT archives, BMP feeds from your routers, and live streams from RIPE RIS and RouteViews.
+The same pipeline works on BMP feeds from your routers, live streams from RIPE RIS and RouteViews, and <strong>25+ years of historical BGP archives</strong> (1999-present) with built-in <a href="stages/bgpstream/">BGPStream</a> and <a href="stages/bgpkit/">BGPKIT</a> broker compatibility - stream straight from the archives with no local downloads.
 Built on the <a href="https://bgpfix.org/">bgpfix</a> library, written in <a href="https://go.dev/">Go</a>, and distributed under the MIT license.
 Started in 2023 as part of a <a href="https://dl.acm.org/doi/10.1145/3634737.3657000">research project</a> at the <a href="https://www.iitis.pl/en">Polish Academy of Sciences</a>.</p>
 <div class="bgpipe-flow">
@@ -1637,6 +1693,8 @@ Started in 2023 as part of a <a href="https://dl.acm.org/doi/10.1145/3634737.365
     <a href="stages/stdin/">stdin</a>
     <a href="stages/ris-live/">ris-live</a>
     <a href="stages/rv-live/">rv-live</a>
+    <a href="stages/bgpstream/">bgpstream</a>
+    <a href="stages/bgpkit/">bgpkit</a>
     <a href="stages/bmp/">bmp</a>
   </div>
   <div class="flow-arrow"></div>
@@ -1729,12 +1787,12 @@ so the very same pipeline can sit inside a live BGP session.</p>
 </span><span id="__span-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="p">]</span>
 </span></code></pre></div></p>
 <p>More one-liners:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># convert an MRT archive to JSON, straight from RIPE RIS (or RouteViews) URL</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>$<span class="w"> </span>bgpipe<span class="w"> </span><span class="nb">read</span><span class="w"> </span>https://data.ris.ripe.net/rrc01/latest-update.gz<span class="w"> </span><span class="p">|</span><span class="w"> </span>head
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># historical BGP: stream the last hour from RIPE RIS &amp; RouteViews (BGPStream / BGPKIT compatible)</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>$<span class="w"> </span>bgpipe<span class="w"> </span>-o<span class="w"> </span>--<span class="w"> </span>bgpstream<span class="w"> </span>-c<span class="w"> </span>rrc00,linx<span class="w"> </span>-d<span class="w"> </span>1h<span class="w"> </span>--<span class="w"> </span>grep<span class="w"> </span><span class="s1">'prefix &lt;= 1.1.1.0/24'</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1"># stream a full RIB snapshot as BGP updates, keeping one peer's view</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>$<span class="w"> </span>bgpipe<span class="w"> </span>-o<span class="w"> </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>https://data.ris.ripe.net/rrc01/latest-bview.gz<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span>--<span class="w"> </span>grep<span class="w"> </span><span class="s1">'tag[PEER_AS] == "8218"'</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1"># grab a peer's full RIB snapshot at 08:00 + 2h of updates into a compressed MRT file (or use bgpkit)</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>$<span class="w"> </span>bgpipe<span class="w"> </span>--<span class="w"> </span>bgpstream<span class="w"> </span>-c<span class="w"> </span>rrc00<span class="w"> </span>-D<span class="w"> </span>rib-updates<span class="w"> </span>-t<span class="w"> </span><span class="s1">'2026-11-20 08:00'</span><span class="w"> </span>-d<span class="w"> </span>2h<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span>--<span class="w"> </span>grep<span class="w"> </span><span class="s1">'tag[PEER_AS] == 6939'</span><span class="w"> </span>--<span class="w"> </span>write<span class="w"> </span>he.mrt.gz
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="c1"># proxy a BGP session, dump messages to stdout, withdraw RPKI-invalid prefixes</span>
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>$<span class="w"> </span>bgpipe<span class="w"> </span>-o<span class="w"> </span>--<span class="w"> </span>listen<span class="w"> </span>--peer<span class="w"> </span><span class="m">198</span>.51.100.7<span class="w"> </span>:179<span class="w"> </span>--<span class="w"> </span>rov<span class="w"> </span>--<span class="w"> </span>connect<span class="w"> </span>--wait<span class="w"> </span>listen<span class="w"> </span><span class="m">192</span>.0.2.1
@@ -1747,21 +1805,29 @@ so the very same pipeline can sit inside a live BGP session.</p>
 </span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>$<span class="w"> </span>bgpipe<span class="w"> </span>--<span class="w"> </span>ris-live<span class="w"> </span>--<span class="w"> </span>bmp<span class="w"> </span>--write<span class="w"> </span>collector.example.net:11019
 </span></code></pre></div>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Docker</label><label for="__tabbed_1_2">Binary</label><label for="__tabbed_1_3">Go install</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:5"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><input id="__tabbed_1_4" name="__tabbed_1" type="radio" /><input id="__tabbed_1_5" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Docker</label><label for="__tabbed_1_2">Homebrew</label><label for="__tabbed_1_3">Binary</label><label for="__tabbed_1_4">Go install</label><label for="__tabbed_1_5">Codespaces</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>docker<span class="w"> </span>pull<span class="w"> </span>ghcr.io/bgpfix/bgpipe:latest
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>wget<span class="w"> </span>-O<span class="w"> </span>bgpipe<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">    </span>https://github.com/bgpfix/bgpipe/releases/latest/download/bgpipe-linux-amd64
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>chmod<span class="w"> </span>+x<span class="w"> </span>bgpipe
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>brew<span class="w"> </span>install<span class="w"> </span>bgpfix/tap/bgpipe
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>go<span class="w"> </span>install<span class="w"> </span>github.com/bgpfix/bgpipe@latest
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>wget<span class="w"> </span>-O<span class="w"> </span>bgpipe<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>https://github.com/bgpfix/bgpipe/releases/latest/download/bgpipe-linux-amd64
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>chmod<span class="w"> </span>+x<span class="w"> </span>bgpipe
 </span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>go<span class="w"> </span>install<span class="w"> </span>github.com/bgpfix/bgpipe@latest
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>Try <code>bgpipe</code> in your browser with zero local setup:</p>
+<p><a href="https://codespaces.new/bgpfix/bgpipe?quickstart=1"><img alt="Open in GitHub Codespaces" src="https://github.com/codespaces/badge.svg" /></a></p>
 </div>
 </div>
 </div>
@@ -1778,8 +1844,8 @@ so the very same pipeline can sit inside a live BGP session.</p>
 <p>Bidirectional BGP &lt;-&gt; JSON including Flowspec - pipe through jq, Python, anything</p>
 </li>
 <li>
-<p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 3C7.58 3 4 4.79 4 7s3.58 4 8 4 8-1.79 8-4-3.58-4-8-4M4 9v3c0 2.21 3.58 4 8 4s8-1.79 8-4V9c0 2.21-3.58 4-8 4s-8-1.79-8-4m0 5v3c0 2.21 3.58 4 8 4s8-1.79 8-4v-3c0 2.21-3.58 4-8 4s-8-1.79-8-4"/></svg></span> <strong>MRT Processing</strong></p>
-<p>Read, convert, and filter compressed MRT archives at scale - update dumps and full RIB snapshots alike</p>
+<p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 3C7.58 3 4 4.79 4 7s3.58 4 8 4 8-1.79 8-4-3.58-4-8-4M4 9v3c0 2.21 3.58 4 8 4s8-1.79 8-4V9c0 2.21-3.58 4-8 4s-8-1.79-8-4m0 5v3c0 2.21 3.58 4 8 4s8-1.79 8-4v-3c0 2.21-3.58 4-8 4s-8-1.79-8-4"/></svg></span> <strong>Historical &amp; MRT Archives</strong></p>
+<p>Stream 25+ years of RIPE RIS &amp; RouteViews history via <a href="stages/bgpstream/">bgpstream</a> and <a href="stages/bgpkit/">bgpkit</a> with no local copies, or process MRT updates and RIB dumps at ~1M msg/s</p>
 </li>
 <li>
 <p><span class="twemoji lg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 19V7H4v12zm0-16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm-7 14v-2h5v2zm-3.42-4L5.57 9H8.4l3.3 3.3c.39.39.39 1.03 0 1.42L8.42 17H5.59z"/></svg></span> <strong>Scriptable Pipeline</strong></p>
@@ -1813,10 +1879,11 @@ so the very same pipeline can sit inside a live BGP session.</p>
 <li><strong>RPKI</strong> - origin validation (<a href="stages/rov/">rov</a>, RFC 6811) and route leak detection (<a href="stages/aspa/">aspa</a>, IETF draft-29) - before router vendors ship it</li>
 <li><strong>Route policy</strong> - prefix and rate <a href="stages/limit/">limits</a>; AS_PATH, community, MED, LOCAL_PREF and ORIGIN rewrites with <a href="stages/update/">update</a></li>
 <li><strong>Every format</strong> - <a href="json-format/">JSON</a> (incl. <a href="flowspec/">Flowspec</a>), <a href="mrt/">MRT</a> updates and RIB dumps, BMP, OpenBMP, <a href="exabgp/">ExaBGP</a> commands, and raw BGP; gzip/bzip2/zstd; files, URLs, and pipes</li>
+<li><strong>Historical BGP archives</strong> - built-in <a href="stages/bgpstream/">bgpstream</a> and <a href="stages/bgpkit/">bgpkit</a> stages (BGPStream &amp; BGPKIT broker compatible): stream update and RIB dumps since 1999 with exact time slicing directly into filters, RPKI, JSON, or live BGP sessions</li>
 <li><strong>BMP</strong> - a <a href="stages/bmp/">station and exporter</a> over TCP or TLS: ADD-PATH per address family, RIB views, Peer Up/Down events, and statistics as metrics</li>
 <li><strong>Glue</strong> - a concise <a href="filters/">filter language</a>, message <a href="stages/tag/">tags</a>, external programs, WebSockets, TCP-MD5, and <a href="quickstart/#config-files">config files</a></li>
 <li><strong>Observable</strong> - live dashboard, Prometheus metrics, health checks, and pprof over the <a href="http-api/">HTTP API</a></li>
-<li><strong>22 stages</strong> - composable building blocks, each doing one thing well (<a href="stages/">full list</a>)</li>
+<li><strong>26 stages</strong> - composable building blocks, each doing one thing well (<a href="stages/">full list</a>)</li>
 </ul>
 <h2 id="project">Project<a class="headerlink" href="#project" title="Permanent link">&para;</a></h2>
 <p>bgpipe is hosted on <a href="https://github.com/bgpfix/bgpipe">GitHub</a> under the MIT license,

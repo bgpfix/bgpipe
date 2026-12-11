@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1659,7 +1715,7 @@ It tracks announced prefixes and drops messages that violate configured limits.<
 <p>The stage supports three types of count limits:</p>
 <ul>
 <li><strong>Session limit</strong> (<code>--session</code>): maximum total prefixes across the session</li>
-<li><strong>Origin limit</strong> (<code>--origin</code>): maximum prefixes per origin AS</li>
+<li><strong>Origin limit</strong> (<code>--origin</code>): maximum prefixes per origin AS; a prefix counts for its latest origin in each direction</li>
 <li><strong>Block limit</strong> (<code>--block</code>): maximum prefixes per IP address block</li>
 </ul>
 <p>Prefix length limits (<code>--min-length</code>, <code>--max-length</code>) reject individual

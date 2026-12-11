@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -457,6 +457,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -2341,7 +2397,7 @@ They are used by the <a href="../stages/grep/"><code>grep</code></a> and <a href
 <p>Examples:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>nh == 192.0.2.1                # exact next-hop match
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>nexthop ~ 2001:db8::/64        # next-hop within this IPv6 prefix
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>nexthop ~ 0.0.0.0/0            # any next-hop (always matches)
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>nexthop ~ 0.0.0.0/0            # any IPv4 next-hop (use bare "nexthop" for IPv4 or IPv6)
 </span></code></pre></div>
 <h3 id="as-path">AS Path<a class="headerlink" href="#as-path" title="Permanent link">&para;</a></h3>
 <table>
@@ -2439,18 +2495,22 @@ They are used by the <a href="../stages/grep/"><code>grep</code></a> and <a href
 </tr>
 </tbody>
 </table>
-<p>The <code>~</code> regex matches against the JSON representation of the AS path (comma-separated ASNs without brackets).</p>
+<p>The <code>~</code> regex matches against the JSON representation of the AS path (comma-separated ASNs without brackets).
+NB: this is not the Cisco/Juniper AS-path regex dialect: <code>_</code> is a literal underscore, so <code>_13335$</code> matches nothing,
+and an unanchored ASN also matches longer ones (<code>13335$</code> matches AS213335). Delimit each ASN with <code>,</code>, <code>^</code>, or <code>$</code>,
+or better use <code>aspath == ASN</code> and <code>as_origin == ASN</code> where possible.</p>
 <p>Examples:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>as_origin == 15169             # originated by AS15169
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>as_peer != 64512               # peer is not AS64512
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>aspath[1] == 3356              # second hop is AS3356
 </span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>aspath[-2] == 3356             # upstream of origin is AS3356
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>aspath ~ ",15169,"             # AS15169 appears anywhere in the path
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>aspath ~ "^15169,"             # path starts with AS15169
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>aspath_len &gt; 5                 # reject long paths
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>aspath_len == 0                # no AS_PATH (direct peering or incomplete)
-</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>aspath_hops == 1               # single unique origin
-</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>aspath[*] &gt; 64511              # any hop ASN &gt; 64511
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>aspath == 15169                # AS15169 appears anywhere in the path
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>aspath ~ "(^|,)3356,15169$"    # AS15169 originates via AS3356
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>aspath ~ "^15169,"             # path starts with AS15169
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>aspath_len &gt; 5                 # reject long paths
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>aspath_len == 0                # no AS_PATH (direct peering or incomplete)
+</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>aspath_hops == 1               # single unique origin
+</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>aspath[*] &gt; 64511              # any hop ASN &gt; 64511
 </span></code></pre></div>
 <h3 id="origin">Origin<a class="headerlink" href="#origin" title="Permanent link">&para;</a></h3>
 <table>
@@ -2675,7 +2735,7 @@ with AS4_PATH first, so AS_TRANS from an old 2-byte speaker is not a bogon.</p>
 </tr>
 </tbody>
 </table>
-<p>Tags are key-value pairs attached to messages by stages, eg. <code>PEER_AS</code> by <code>ris-live</code>, or <code>rov/status</code> by <code>rov</code>: see <a href="../tags/">Message Tags</a> for the common ones.</p>
+<p>Tags are key-value pairs attached to messages by stages, eg. <code>PEER_AS</code> by <code>ris-live</code>, or <code>rov/status</code> by <code>rov</code>: see <a href="../tags/">Message Tags</a> for the common ones. KEY is written as-is, without quotes: letters, digits and <code>_ . : / -</code> only.</p>
 <p>Tag filters work on <strong>all message types</strong> (not just UPDATEs).</p>
 <table>
 <thead>
@@ -2740,8 +2800,8 @@ with AS4_PATH first, so AS_TRANS from an old 2-byte speaker is not a bogon.</p>
 <p>The <code>time</code> attribute compares against timestamps. Values are parsed flexibly (e.g., <code>"2023-03-01"</code>, <code>"2023-03-01T12:30:45.000"</code>). The <code>~</code> operator matches against the ISO 8601 string representation.</p>
 <p>Without an operator, tests for a non-zero value.</p>
 <p>Examples:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>dir == L                       # messages from the left side
-</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>dir != R                       # not from the right side
+<div class="language-text highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>dir == L                       # messages flowing left
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>dir != R                       # messages not flowing right
 </span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>seq &gt; 100                      # sequence number above 100
 </span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>time &gt; "2023-01-01"            # after January 1, 2023
 </span><span id="__span-14-5"><a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>time ~ "^2023-03"              # any time in March 2023

@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -459,6 +459,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1887,7 +1943,7 @@ every 20 minutes. bgpipe reads its VRPs and ASPAs, and verifies the integrity
 hash of each, so you can validate against the RPKI state of any past moment:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># an RPKIviews snapshot (.tgz) works as is: only its first .ccr file is downloaded</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>bgpipe<span class="w"> </span>--rpki<span class="w"> </span>https://josephine.sobornost.net/rpkidata/2026/10/25/rpki-20261025T000753Z.tgz<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>updates.20261025.0000.mrt<span class="w"> </span>--<span class="w"> </span>rov<span class="w"> </span>--<span class="w"> </span>aspa
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>updates.20261025.0000.mrt<span class="w"> </span>--<span class="w"> </span>rov<span class="w"> </span>--<span class="w"> </span>aspa<span class="w"> </span>--role<span class="w"> </span>provider<span class="w"> </span>--first-hop<span class="o">=</span><span class="nb">false</span>
 </span></code></pre></div>
 <p>A <code>.tgz</code> or <code>.tar.gz</code> source (a URL or a local file) is searched for its first
 <code>.ccr</code> file; for a URL the download stops there, so a snapshot of hundreds of
@@ -1929,7 +1985,8 @@ pipeline stages -- including <a href="../aspa/">aspa</a>, so dropped messages wi
 be counted in its metrics nor tagged.</p>
 <h3 id="tags">Tags<a class="headerlink" href="#tags" title="Permanent link">&para;</a></h3>
 <p>When <code>--tag</code> is enabled (default), each prefix gets a per-prefix tag
-(<code>rov/&lt;prefix&gt;</code>) and the message gets an overall <code>rov/status</code> tag.
+(<code>rov/&lt;prefix&gt;</code>, eg. <code>rov/192.0.2.0/24</code>, never with an ADD-PATH Path ID) and
+the message gets an overall <code>rov/status</code> tag.
 These can be used in downstream <a href="../../filters/">filters</a>.</p>
 <h2 id="options">Options<a class="headerlink" href="#options" title="Permanent link">&para;</a></h2>
 <table>

@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -457,6 +457,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1637,6 +1693,9 @@ matched in <a href="../filters/#tags">filters</a> with <code>tag[KEY]</code>.</p
   their headers).</li>
 <li><strong>Lowercase keys</strong> are all other tags, by convention <code>stage/name</code> for tags
   set by a stage (eg. <code>rov/status</code>), and anything else for your own tags.</li>
+<li>Keys use only letters, digits and <code>_ . : / -</code>, so they never need quoting or
+  escaping in JSON or <a href="../filters/#tags">filters</a>; a tag with any other key is
+  ignored, and the <a href="../stages/tag/">tag</a> stage rejects it.</li>
 <li>An empty value means no tag.</li>
 </ul>
 <p>Internally, the well-known tags are kept as typed values (eg. <code>PEER_IP</code> as an
@@ -1655,12 +1714,12 @@ invalid value (eg. <code>PEER_AS</code> of <code>abc</code>) is dropped.</p>
 <tr>
 <td><code>PEER_IP</code></td>
 <td>IP address of the BGP peer</td>
-<td><a href="../stages/read/">read</a> (MRT), <a href="../stages/bmp/">bmp</a>, <a href="../stages/ris-live/">ris-live</a>, <a href="../stages/rv-live/">rv-live</a></td>
+<td><a href="../stages/read/">read</a> (MRT), <a href="../stages/bgpkit/">bgpkit</a>, <a href="../stages/bgpstream/">bgpstream</a>, <a href="../stages/bmp/">bmp</a>, <a href="../stages/ris-live/">ris-live</a>, <a href="../stages/rv-live/">rv-live</a></td>
 </tr>
 <tr>
 <td><code>PEER_AS</code></td>
 <td>AS number of the BGP peer</td>
-<td>read (MRT), bmp, ris-live, rv-live</td>
+<td>read (MRT), bgpkit, bgpstream, bmp, ris-live, rv-live</td>
 </tr>
 <tr>
 <td><code>PEER_ID</code></td>
@@ -1670,17 +1729,17 @@ invalid value (eg. <code>PEER_AS</code> of <code>abc</code>) is dropped.</p>
 <tr>
 <td><code>LOCAL_IP</code></td>
 <td>Local (collector) IP address of the BGP session</td>
-<td>read (MRT update dumps)</td>
+<td>read (MRT update dumps), bgpkit and bgpstream (update dumps)</td>
 </tr>
 <tr>
 <td><code>LOCAL_AS</code></td>
 <td>Local (collector) AS number of the BGP session</td>
-<td>read (MRT update dumps)</td>
+<td>read (MRT update dumps), bgpkit and bgpstream (update dumps)</td>
 </tr>
 <tr>
 <td><code>COLLECTOR</code></td>
 <td>Route collector name (eg. <code>rrc01</code>, <code>linx</code>)</td>
-<td>ris-live, rv-live, bmp (OpenBMP)</td>
+<td>bgpkit, bgpstream, ris-live, rv-live, bmp (OpenBMP)</td>
 </tr>
 <tr>
 <td><code>ROUTER</code></td>

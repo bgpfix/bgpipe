@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -457,6 +457,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1901,7 +1957,7 @@ identically on either.</p>
 </tr>
 <tr>
 <td><code>TABLE_DUMP_V2</code> (13)</td>
-<td><code>PEER_INDEX_TABLE</code>, <code>RIB_IPV4_UNICAST</code>, <code>RIB_IPV6_UNICAST</code></td>
+<td><code>PEER_INDEX_TABLE</code>, <code>RIB_IPV4_UNICAST</code>, <code>RIB_IPV6_UNICAST</code>, <code>*_ADDPATH</code></td>
 <td>modern table dumps</td>
 <td>read</td>
 </tr>
@@ -1913,8 +1969,8 @@ identically on either.</p>
 </tr>
 </tbody>
 </table>
-<p>Records of other types and subtypes (<code>RIB_GENERIC</code>, multicast RIBs, ADD-PATH
-RIBs, OSPF, IS-IS) are skipped silently, so a mixed archive still streams the
+<p>Records of other types and subtypes (<code>RIB_GENERIC</code>, multicast RIBs, OSPF,
+IS-IS) are skipped silently, so a mixed archive still streams the
 records bgpipe understands.</p>
 <p>Writing MRT (via <a href="../stages/write/">write</a> <code>--format mrt</code>) always produces
 <code>BGP4MP_ET</code> update records; table dumps are read-only. The record subtype
@@ -1925,6 +1981,10 @@ follows the actual ASN encoding of each message, so unmodified messages with
 message carries the session metadata from the MRT record as <a href="../tags/">tags</a>:
 <code>PEER_AS</code> and <code>PEER_IP</code> (the peer), <code>LOCAL_AS</code> and <code>LOCAL_IP</code> (the collector),
 and <code>mrt/interface</code> (the interface index, when present).</p>
+<p>Besides UPDATEs, update dumps record the OPEN, KEEPALIVE, and NOTIFY messages
+of each session: use <code>--type UPDATE</code> in <a href="../stages/read/">read</a> to drop them
+(eg. when replaying into a live session; <a href="../stages/bgpkit/">bgpkit</a> and
+<a href="../stages/bgpstream/">bgpstream</a> do this by default). <code>STATE_CHANGE</code> records are skipped.</p>
 <p>The record subtype determines how the embedded message is decoded: AS4 subtypes
 force 4-byte ASN parsing, ADD-PATH subtypes force Path Identifier parsing. This
 overrides any session capabilities, so archives decode correctly regardless of
@@ -1937,6 +1997,9 @@ it, each with that peer's path attributes.</p>
 NLRI, the entry's attributes become the message attributes, and the peer is
 recorded in tags. The result is a stream that looks exactly like a router
 receiving the full table from every peer at once.</p>
+<p>ADD-PATH RIB records (RFC 8050) can hold several paths per peer for one prefix,
+each with its Path Identifier: these become UPDATEs with ADD-PATH NLRI (eg.
+<code>#36#10.0.10.0/24</code> in JSON), never bundled with prefixes from plain RIB records.</p>
 <h3 id="peer-tags">Peer tags<a class="headerlink" href="#peer-tags" title="Permanent link">&para;</a></h3>
 <p>Every message from a table dump is <a href="../tags/">tagged</a> with its origin peer:
 <code>PEER_AS</code> and <code>PEER_IP</code>.</p>
@@ -1964,7 +2027,10 @@ downstream, e.g. with <code>jq</code>:</p>
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="s1">           | .[] | {prefix: ., peer: $t.PEER_AS, path: $u.attrs.ASPATH.value}'</span>
 </span></code></pre></div>
 <h2 id="getting-the-files">Getting the files<a class="headerlink" href="#getting-the-files" title="Permanent link">&para;</a></h2>
-<p>Table dumps follow predictable naming, which bgpipe uses for
+<p>The <a href="../stages/bgpkit/">bgpkit</a> and <a href="../stages/bgpstream/">bgpstream</a> stages
+find and stream the files for a given time range and collectors, without
+knowing their URLs. To read files directly,
+note that table dumps follow predictable naming, which bgpipe uses for
 <a href="#format-detection">format detection</a>:</p>
 <table>
 <thead>
@@ -2010,10 +2076,11 @@ memory. It streams record by record, keeping only one pending message per peer.<
 interfere with detection.</p>
 <div class="admonition warning">
 <p class="admonition-title">Non-standard file names</p>
-<p>If name detection fails, bgpipe falls back to sampling the file contents --
-but that check looks for a BGP message marker, which <strong>table dumps do not
-contain</strong>. A RIB snapshot under an unrecognised name (or arriving on stdin)
-must be given <code>--format mrt</code> explicitly:</p>
+<p>If name detection fails, bgpipe falls back to sampling the file contents.
+That detects BGP4MP dumps and modern <code>TABLE_DUMP_V2</code> RIB snapshots, but
+<strong>not legacy <code>TABLE_DUMP</code> (v1) dumps</strong>. A legacy v1 snapshot under an
+unrecognised name (or arriving on stdin) must be given <code>--format mrt</code>
+explicitly:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>bgpipe<span class="w"> </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>--format<span class="w"> </span>mrt<span class="w"> </span>my-snapshot.dat<span class="w"> </span>--<span class="w"> </span>write<span class="w"> </span>out.json
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>cat<span class="w"> </span>rib.dat<span class="w"> </span><span class="p">|</span><span class="w"> </span>bgpipe<span class="w"> </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>--format<span class="w"> </span>mrt<span class="w"> </span>-<span class="w"> </span>--<span class="w"> </span>write<span class="w"> </span>out.json
 </span></code></pre></div>
@@ -2058,15 +2125,14 @@ router with a realistic table, benchmarking, or reproducing an incident:</p>
 <p>Restrict it to a single peer's view (as above) to load one full table rather
 than every peer's copy.</p>
 <h3 id="convert-to-json-for-analysis">Convert to JSON for analysis<a class="headerlink" href="#convert-to-json-for-analysis" title="Permanent link">&para;</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>bgpipe<span class="w"> </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>rib.20260723.0600.bz2<span class="w"> </span>--<span class="w"> </span>write<span class="w"> </span>--type<span class="w"> </span>UPDATE<span class="w"> </span>rib.json.gz
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>bgpipe<span class="w"> </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>rib.20260723.0600.bz2<span class="w"> </span>--<span class="w"> </span>write<span class="w"> </span>rib.json.gz
 </span></code></pre></div>
 <p>Output compression is chosen from the file name, so large snapshots stay
-manageable. Combine with <a href="../stages/grep/">grep</a> or <code>--type</code> to keep only what
-you need.</p>
+manageable. Combine with <a href="../stages/grep/">grep</a> to keep only what you need.</p>
 <h2 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Table dumps are <strong>read-only</strong>; bgpipe writes update dumps (<code>BGP4MP_ET</code>) only.</li>
-<li><code>RIB_GENERIC</code>, multicast RIBs, and ADD-PATH RIB subtypes are skipped.</li>
+<li><code>RIB_GENERIC</code> and multicast RIBs (including their ADD-PATH subtypes) are skipped.</li>
 <li>Synthetic UPDATEs carry no withdrawals -- a snapshot only states what was present.</li>
 <li>Timestamps come from the MRT record header, so every message from one snapshot
   shares the snapshot time.</li>

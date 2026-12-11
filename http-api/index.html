@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../img/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -457,6 +457,62 @@
     
   
     aspa
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpkit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stages/bgpstream/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    bgpstream
   
 
     
@@ -1727,7 +1783,7 @@ stage if you also want labeled, filter-based Prometheus counters.</p>
 <tbody>
 <tr>
 <td><code>/</code></td>
-<td>Web dashboard: version, uptime, stage list, and links to the endpoints below</td>
+<td>Web dashboard: version, uptime, stage list (with secret flags and URL passwords redacted), and links to the endpoints below</td>
 </tr>
 <tr>
 <td><code>/metrics</code></td>
@@ -1766,8 +1822,10 @@ start unless you pick one of:</p>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span>--<span class="w"> </span>connect<span class="w"> </span><span class="m">192</span>.0.2.1<span class="w"> </span>--<span class="w"> </span>rov<span class="w"> </span>--<span class="w"> </span>connect<span class="w"> </span><span class="m">10</span>.0.0.1
 </span></code></pre></div>
 <p>NB: when <code>--pprof</code> is given a separate address (not <code>http</code>), that dedicated pprof server
-uses <code>--http-auth</code> if given (unless <code>--http-open</code>), and otherwise runs without
-authentication: a bare <code>:port</code> binds to <code>127.0.0.1</code> only.</p>
+always enforces <code>--http-auth</code> if given (even when <code>--http-open</code> is also set). Without
+<code>--http-auth</code>, loopback addresses (a bare <code>:port</code> binds to <code>127.0.0.1</code>, plus <code>localhost</code> /
+<code>::1</code>) run without authentication, while non-loopback addresses refuse to start unless
+<code>--http-open</code> is set.</p>
 <h2 id="per-stage-routes">Per-stage routes<a class="headerlink" href="#per-stage-routes" title="Permanent link">&para;</a></h2>
 <p>A stage can register its own routes under <code>/stage/&lt;name&gt;/</code>, where <code>&lt;name&gt;</code> is the stage's
 name (or command, for unnamed stages; use <code>@name</code> on the stage to set it explicitly). Stages
@@ -1803,10 +1861,11 @@ that currently expose a JSON summary:</p>
 <h2 id="profiling">Profiling<a class="headerlink" href="#profiling" title="Permanent link">&para;</a></h2>
 <p><code>--pprof http</code> mounts the standard <code>net/http/pprof</code> handlers under <code>/debug/pprof/</code> on the
 same <code>--http</code> listener (subject to the same auth). <code>--pprof :6060</code> instead starts a
-dedicated pprof server on <code>127.0.0.1:6060</code> (use eg. <code>--pprof 0.0.0.0:6060</code> for all
-interfaces) -- convenient for a quick <code>go tool pprof</code> session. The
-<code>/debug/pprof/cmdline</code> handler is never mounted, as the command line may hold secrets
-(eg. <code>--http-auth</code>, <code>--md5</code>).</p>
+dedicated pprof server on <code>127.0.0.1:6060</code> (non-loopback addresses such as
+<code>--pprof 0.0.0.0:6060</code> require <code>--http-auth</code>, or <code>--http-open</code>) -- convenient for a quick
+<code>go tool pprof</code> session. The <code>/debug/pprof/cmdline</code> handler is never mounted, and the <code>/</code>
+dashboard redacts secret-bearing flags (<code>--md5</code>, <code>--auth</code>, <code>--header</code>, <code>--http-auth</code>) and
+URL credentials.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>bgpipe<span class="w"> </span>--http<span class="w"> </span>:8080<span class="w"> </span>--http-open<span class="w"> </span>--pprof<span class="w"> </span>http<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span>--<span class="w"> </span><span class="nb">read</span><span class="w"> </span>updates.mrt.gz<span class="w"> </span>--<span class="w"> </span>write<span class="w"> </span>output.json
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="c1"># then: go tool pprof http://localhost:8080/debug/pprof/profile</span>
