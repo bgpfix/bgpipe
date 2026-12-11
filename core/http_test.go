@@ -24,3 +24,11 @@ func TestPprofStop(t *testing.T) {
 		b.stopHTTP()
 	}
 }
+
+func TestRedactFlagsAndArgs(t *testing.T) {
+	got := redactFlags([]string{"--md5", "s3cr3t", "--auth=user:pass", "--header", "Authorization: Bearer tok", "--port", "179"})
+	require.Equal(t, []string{"--md5", "REDACTED", "--auth=REDACTED", "--header", "REDACTED", "--port", "179"}, got)
+
+	require.Equal(t, "wss://user:xxxxx@example.com/ws", redactArg("wss://user:supersecret@example.com/ws"))
+	require.Equal(t, ":179", redactArg(":179"))
+}

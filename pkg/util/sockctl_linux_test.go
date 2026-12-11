@@ -62,3 +62,39 @@ func TestNoMPTCP(t *testing.T) {
 		t.Fatalf("SO_PROTOCOL = %d, want %d (TCP)", got, unix.IPPROTO_TCP)
 	}
 }
+
+// TestTtlDualStack verifies Ttl sets both IPV6_UNICAST_HOPS and IP_TTL on a dual-stack listener.
+func TestTtlDualStack(t *testing.T) {
+	lc := net.ListenConfig{Control: Ttl(55)}
+	l, err := lc.Listen(context.Background(), "tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	rc, err := l.(*net.TCPListener).SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var v6only, hops, ttl int
+	var gerr error
+	if cerr := rc.Control(func(fd uintptr) {
+		v6only, _ = unix.GetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_V6ONLY)
+		hops, gerr = unix.GetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_UNICAST_HOPS)
+		if gerr == nil && v6only == 0 {
+			ttl, gerr = unix.GetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_TTL)
+		}
+	}); cerr != nil {
+		t.Fatal(cerr)
+	}
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
+	if hops != 55 {
+		t.Fatalf("IPV6_UNICAST_HOPS = %d, want 55", hops)
+	}
+	if v6only == 0 && ttl != 55 {
+		t.Fatalf("IP_TTL on dual-stack listener = %d, want 55", ttl)
+	}
+}

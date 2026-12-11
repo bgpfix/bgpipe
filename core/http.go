@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ func (b *Bgpipe) configureHTTP() error {
 	m := chi.NewRouter()
 
 	// auth middleware (nil when no auth configured)
-	mw, err := b.httpAuthMiddleware()
+	mw, err := b.httpAuthMiddleware(true)
 	if err != nil {
 		return err
 	}
@@ -89,9 +90,9 @@ func (b *Bgpipe) configureHTTP() error {
 }
 
 // httpAuthMiddleware returns middleware enforcing --http-auth.
-// Returns nil if --http-open is set. Returns error if --http-auth is missing.
-func (b *Bgpipe) httpAuthMiddleware() (func(http.Handler) http.Handler, error) {
-	if b.K.Bool("http-open") {
+// Returns nil if allowOpen && --http-open is set. Returns error if --http-auth is missing.
+func (b *Bgpipe) httpAuthMiddleware(allowOpen bool) (func(http.Handler) http.Handler, error) {
+	if allowOpen && b.K.Bool("http-open") {
 		return nil, nil
 	}
 
@@ -117,6 +118,22 @@ func (b *Bgpipe) httpAuthMiddleware() (func(http.Handler) http.Handler, error) {
 	}, nil
 }
 
+// isLoopbackAddr reports whether addr (host:port or :port) binds to loopback.
+func isLoopbackAddr(addr string) bool {
+	if strings.HasPrefix(addr, ":") {
+		return true // configurePprof prepends 127.0.0.1
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
+}
+
 func (b *Bgpipe) configurePprof(m *chi.Mux) error {
 	pprofVal := strings.TrimSpace(b.K.String("pprof"))
 	if pprofVal == "" {
@@ -130,12 +147,14 @@ func (b *Bgpipe) configurePprof(m *chi.Mux) error {
 	if pprofVal != "http" {
 		m = chi.NewMux()
 		if strings.TrimSpace(b.K.String("http-auth")) != "" {
-			mw, err := b.httpAuthMiddleware()
+			mw, err := b.httpAuthMiddleware(false)
 			if err != nil {
 				return err
 			} else if mw != nil {
 				m.Use(mw)
 			}
+		} else if !b.K.Bool("http-open") && !isLoopbackAddr(pprofVal) {
+			return fmt.Errorf("--pprof on non-loopback %s requires --http-auth (or --http-open)", pprofVal)
 		}
 	}
 
