@@ -8,7 +8,7 @@ description: "bgpipe is an open-source BGP reverse proxy and pipeline processor 
 through a pipeline of composable stages - [*bridging the gaps*](https://www.youtube.com/watch?v=Y-YCYXGF_UY) between monitoring and control.
 
 Usually, bgpipe sits between routers as a transparent proxy, auditing, filtering, and transforming BGP sessions on the fly.
-The same pipeline works on BMP feeds from your routers, live streams from RIPE RIS and RouteViews, and **25+ years of historical BGP archives** (1999-present) with built-in [BGPStream](stages/bgpstream.md) and [BGPKIT](stages/bgpkit.md) broker compatibility - no local downloads, drop-in migration from `bgpreader` and `monocle`.
+The same pipeline works on BMP feeds from your routers, live streams from RIPE RIS and RouteViews, and **25+ years of historical BGP archives** (1999-present) with built-in [BGPStream](stages/bgpstream.md) and [BGPKIT](stages/bgpkit.md) broker compatibility - stream straight from the archives with no local downloads.
 Built on the [bgpfix](https://bgpfix.org/) library, written in [Go](https://go.dev/), and distributed under the MIT license.
 Started in 2023 as part of a [research project](https://dl.acm.org/doi/10.1145/3634737.3657000) at the [Polish Academy of Sciences](https://www.iitis.pl/en).
 
@@ -180,7 +180,7 @@ A single static binary, no dependencies - see the [Quick Start](quickstart.md) f
 
 -   :material-database:{ .lg } **Historical & MRT Archives**
 
-    Stream 25+ years of RIPE RIS & RouteViews history (`bgpstream`, `bgpkit`) with zero downloads, or process local MRT updates and RIB dumps at ~1M msg/s - drop-in replacement for `bgpreader` and `monocle`
+    Stream 25+ years of RIPE RIS & RouteViews history via [bgpstream](stages/bgpstream.md) and [bgpkit](stages/bgpkit.md) with no local copies, or process MRT updates and RIB dumps at ~1M msg/s
 
 -   :material-console:{ .lg } **Scriptable Pipeline**
 
