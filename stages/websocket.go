@@ -33,13 +33,14 @@ type Websocket struct {
 	tls       *tls.Config   // TLS config (may be nil)
 	headers   http.Header   // HTTP headers
 
-	url         url.URL                      // URL address
-	srv         *http.Server                 // http server (may be nil)
-	client_conn *websocket.Conn              // websocket client conn
-	max_conns   int                          // --max-conns
-	mu          sync.Mutex                   // guards conns and stopped
-	stopped     bool                         // connWriter exited
+	url         url.URL                         // URL address
+	srv         *http.Server                    // http server (may be nil)
+	client_conn *websocket.Conn                 // websocket client conn
+	max_conns   int                             // --max-conns
+	mu          sync.Mutex                      // guards conns and stopped
+	stopped     bool                            // connWriter exited
 	conns       map[*websocket.Conn]chan []byte // server conns -> send queue
+	writers     sync.WaitGroup                  // running queueWriters
 
 	eio *extio.Extio
 }
@@ -297,15 +298,11 @@ func (s *Websocket) serverHandle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Websocket) Stop() error {
-	util.Close(s.eio.Output)
-	if s.client_conn != nil {
-		s.client_conn.Close()
-	}
 	if s.srv != nil {
-		s.srv.Close()
+		s.srv.Close() // NB: no new conns, established ones stay
 	}
 	s.eio.InputClose()
-	s.eio.OutputClose()
+	s.eio.OutputClose() // NB: connWriter sends what is queued, then closes the conns
 	return nil
 }
 
@@ -338,6 +335,13 @@ func (s *Websocket) Run() (err error) {
 		case <-s.Ctx.Done():
 			err := context.Cause(s.Ctx)
 			s.Debug().Err(err).Msg("context cancel")
+
+			// NB: the pipe may be done already, but we still have its output to send
+			s.eio.OutputClose()
+			select {
+			case <-conn_writer_done:
+			case <-time.After(3 * time.Second):
+			}
 			return err
 		}
 	}
@@ -390,6 +394,7 @@ func (s *Websocket) addConn(conn *websocket.Conn) bool {
 	}
 	q := make(chan []byte, 1000)
 	s.conns[conn] = q
+	s.writers.Add(1)
 	go s.queueWriter(conn, q)
 	return true
 }
@@ -410,7 +415,6 @@ func (s *Websocket) removeConnLocked(conn *websocket.Conn) {
 func (s *Websocket) connWriter(done chan error) {
 	defer func() {
 		util.Close(s.eio.Output)
-		util.Close(done)
 		s.mu.Lock()
 		s.stopped = true
 		for conn, q := range s.conns {
@@ -418,16 +422,15 @@ func (s *Websocket) connWriter(done chan error) {
 			close(q)
 		}
 		s.mu.Unlock()
+		s.writers.Wait()
+		util.Close(done)
 	}()
 
 	for bb := range s.eio.Output {
-		if bb == nil {
-			continue
-		}
-
 		// broadcast buf to all conns
 		buf := bytes.TrimSpace(bb.B)
 		if s.client_conn != nil {
+			s.client_conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := s.client_conn.WriteMessage(websocket.BinaryMessage, buf); err != nil {
 				util.Send(done, err)
 				return
@@ -454,10 +457,18 @@ func (s *Websocket) connWriter(done chan error) {
 		// re-use bb
 		s.eio.Put(bb)
 	}
+
+	// all sent, say goodbye
+	if s.client_conn != nil {
+		s.client_conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		s.client_conn.Close()
+	}
 }
 
 // queueWriter writes q to a server client conn, with a write deadline
 func (s *Websocket) queueWriter(conn *websocket.Conn, q chan []byte) {
+	defer s.writers.Done()
 	defer conn.Close()
 	for buf := range q {
 		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))

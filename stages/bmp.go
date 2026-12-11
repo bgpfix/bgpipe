@@ -317,12 +317,12 @@ func (s *Bmp) serve(conn net.Conn, st *station) error {
 	s.mu.Lock()
 	bw.Write(st.w.Start(nil)) // NB: empty if onMsg queued it already
 	s.mu.Unlock()
-	conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	s.writeDeadline(conn)
 	if err := bw.Flush(); err != nil {
 		return err
 	}
 	for buf := range st.ch {
-		conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+		s.writeDeadline(conn)
 		_, err := bw.Write(buf)
 		if err == nil && len(st.ch) == 0 {
 			err = bw.Flush()
@@ -358,6 +358,16 @@ func (s *Bmp) add(conn net.Conn) (st *station, ok bool) {
 	s.conns[conn] = st
 	s.nconns.Store(int32(len(s.conns)))
 	return st, true
+}
+
+// writeDeadline renews the write timeout of conn, unless dropped already:
+// then dropLocked set how long it may still drain
+func (s *Bmp) writeDeadline(conn net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.conns[conn]; ok {
+		conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	}
 }
 
 // drop forgets conn and makes its serve return

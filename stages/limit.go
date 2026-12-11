@@ -237,46 +237,37 @@ func (s *Limit) checkReach(u *msg.Update) (before, after int) {
 			pp.Unlock()
 		}()
 
-		// check AS origin limit
-		if s.limit_origin > 0 && slices.Index(pp.origins, origin) < 0 {
-			var evict uint32
-			// decrement evicted old origin AFTER po is unlocked to avoid lock-order deadlocks
-			defer func() {
-				if evict != 0 {
-					if old, ok := s.origin.Load(evict); ok && old != nil {
-						old.Lock()
-						old.counter--
-						unlockCounter(s.origin, evict, old)
-					}
-				}
-			}()
-
-			po := lockCounter(s.origin, origin)
-			defer unlockCounter(s.origin, origin, po)
-
-			// can't add more to origin?
-			if po.counter >= s.limit_origin {
-				s.Event("origin", p.String(), origin, po.counter)
-				return true
-			}
-
-			// add to origin iff other checks ok (replace oldest when at per-prefix cap)
-			maxOrigins := 1
-			if s.IsBidir {
-				maxOrigins = 2
-			}
+		// check AS origin limit: the prefix counts for its latest origin in each direction
+		d := u.Msg.Dir & 1
+		old, other := pp.origin[d], pp.origin[d^1]
+		if now := int64(origin); s.limit_origin > 0 && now != old {
+			// NB: deferred first, so it runs after po is unlocked (no lock-order deadlocks)
 			defer func() {
 				if !drop {
-					if len(pp.origins) >= maxOrigins {
-						evict = pp.origins[0]
-						copy(pp.origins, pp.origins[1:])
-						pp.origins[len(pp.origins)-1] = origin
-					} else {
-						pp.origins = append(pp.origins, origin)
+					pp.origin[d] = now
+					if old >= 0 && old != other {
+						s.releaseOrigin(uint32(old))
 					}
-					po.counter++
 				}
 			}()
+
+			if now != other { // new origin for this prefix?
+				po := lockCounter(s.origin, origin)
+				defer unlockCounter(s.origin, origin, po)
+
+				// can't add more to origin?
+				if po.counter >= s.limit_origin {
+					s.Event("origin", p.String(), origin, po.counter)
+					return true
+				}
+
+				// add to origin iff other checks ok
+				defer func() {
+					if !drop {
+						po.counter++
+					}
+				}()
+			}
 		}
 
 		// check IP block limit
@@ -399,13 +390,9 @@ func (s *Limit) checkUnreach(u *msg.Update) (before, after int) {
 		}
 
 		// remove from origins
-		if s.limit_origin > 0 {
-			for _, origin := range pp.origins {
-				if po, ok := s.origin.Load(origin); ok && po != nil {
-					po.Lock()
-					po.counter--
-					unlockCounter(s.origin, origin, po)
-				}
+		for i, o := range pp.origin {
+			if o >= 0 && (i == 0 || o != pp.origin[0]) {
+				s.releaseOrigin(uint32(o))
 			}
 		}
 
@@ -446,17 +433,24 @@ func (s *Limit) checkUnreach(u *msg.Update) (before, after int) {
 	return before, after
 }
 
+// releaseOrigin takes one prefix off the origin counter
+func (s *Limit) releaseOrigin(origin uint32) {
+	if po, ok := s.origin.Load(origin); ok && po != nil {
+		po.Lock()
+		po.counter--
+		unlockCounter(s.origin, origin, po)
+	}
+}
+
 type limitPrefix struct {
 	sync.Mutex
 	accepted bool
 	dropped  bool
-	origins  []uint32
+	origin   [2]int64 // counted origin per direction, -1 = none
 }
 
 func newLimitPrefix() (*limitPrefix, bool) {
-	return &limitPrefix{
-		origins: make([]uint32, 0, 1),
-	}, false
+	return &limitPrefix{origin: [2]int64{-1, -1}}, false
 }
 
 type limitCounter struct {

@@ -506,21 +506,17 @@ func redactFlags(flags []string) []string {
 	out := make([]string, len(flags))
 	redactNext := false
 	for i, f := range flags {
-		if redactNext {
-			out[i] = "REDACTED"
-			redactNext = false
-			continue
-		}
-		if k, _, ok := strings.Cut(f, "="); ok && isSecretFlag(k) {
+		k, v, eq := strings.Cut(f, "=")
+		switch {
+		case redactNext:
+			out[i], redactNext = "REDACTED", false
+		case eq && isSecretFlag(k):
 			out[i] = k + "=REDACTED"
-			continue
+		case eq && strings.HasPrefix(k, "-"):
+			out[i] = k + "=" + redactArg(v)
+		default:
+			out[i], redactNext = redactArg(f), isSecretFlag(f)
 		}
-		if isSecretFlag(f) {
-			out[i] = f
-			redactNext = true
-			continue
-		}
-		out[i] = f
 	}
 	return out
 }

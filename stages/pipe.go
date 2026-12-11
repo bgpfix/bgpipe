@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path"
+	"time"
 
 	"github.com/bgpfix/bgpipe/core"
 	"github.com/bgpfix/bgpipe/pkg/extio"
@@ -58,9 +59,13 @@ func (s *Pipe) Prepare() error {
 }
 
 func (s *Pipe) Run() error {
-	// start pipe reader
+	defer s.fh.Close()
+
+	// start pipe reader; NB: with --write, it would eat our own output
 	reader_done := make(chan error, 1)
-	go s.pipeReader(reader_done)
+	if !s.K.Bool("write") {
+		go s.pipeReader(reader_done)
+	}
 
 	// start pipe writer
 	writer_done := make(chan error, 1)
@@ -78,6 +83,13 @@ func (s *Pipe) Run() error {
 		case <-s.Ctx.Done():
 			err := context.Cause(s.Ctx)
 			s.Debug().Err(err).Msg("context cancel")
+
+			// NB: the pipe may be done already, but we still have its output to send
+			s.eio.OutputClose()
+			select {
+			case <-writer_done:
+			case <-time.After(3 * time.Second):
+			}
 			return err
 		}
 	}
@@ -86,7 +98,9 @@ func (s *Pipe) Run() error {
 func (s *Pipe) Stop() error {
 	s.eio.InputClose()
 	s.eio.OutputClose()
-	s.fh.Close()
+	if !s.K.Bool("write") {
+		s.fh.Close() // unblock the reader; with --write, Run closes after sending
+	}
 	return nil
 }
 

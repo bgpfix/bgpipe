@@ -3,6 +3,7 @@ package stages
 import (
 	"context"
 	"fmt"
+	dir "github.com/bgpfix/bgpfix/meta"
 	"net/netip"
 	"testing"
 
@@ -230,5 +231,25 @@ func TestLimitReachUnreachSamePrefix(t *testing.T) {
 				inMP, kept, m.Update.AllReach(), m.Update.AllUnreach(), s.session.Size())
 		}
 		s.onMsg(limitUpdate(true, "10.0.0.0/24", 65000))
+	}
+}
+
+// with two directions, a new origin replaces only the one in its direction
+func TestLimitOriginPerDirection(t *testing.T) {
+	s := newTestLimit()
+	s.limit_session, s.limit_block, s.limit_origin = 0, 0, 1
+	announce := func(d dir.Dir, pfx string, asn uint32) bool {
+		m := limitUpdate(true, pfx, asn)
+		m.Dir = d
+		return s.onMsg(m)
+	}
+	announce(dir.DIR_L, "10.0.0.0/24", 65001)
+	announce(dir.DIR_R, "10.0.0.0/24", 65002)
+	announce(dir.DIR_R, "10.0.0.0/24", 65003)
+	if announce(dir.DIR_L, "10.1.0.0/24", 65001) {
+		t.Errorf("65001 still has a route, over the limit")
+	}
+	if !announce(dir.DIR_L, "10.2.0.0/24", 65002) {
+		t.Errorf("65002 was replaced, its slot must be free")
 	}
 }

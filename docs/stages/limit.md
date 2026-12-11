@@ -17,7 +17,7 @@ It tracks announced prefixes and drops messages that violate configured limits.
 The stage supports three types of count limits:
 
 - **Session limit** (`--session`): maximum total prefixes across the session
-- **Origin limit** (`--origin`): maximum prefixes per origin AS
+- **Origin limit** (`--origin`): maximum prefixes per origin AS; a prefix counts for its latest origin in each direction
 - **Block limit** (`--block`): maximum prefixes per IP address block
 
 Prefix length limits (`--min-length`, `--max-length`) reject individual
