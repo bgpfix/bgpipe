@@ -11,6 +11,12 @@
 
     See the [Docker guide](docker.md) for volume mounts, compose examples, and multi-arch support.
 
+=== "Homebrew"
+
+    ```bash
+    brew install bgpfix/tap/bgpipe
+    ```
+
 === "Binary"
 
     ```bash
@@ -30,6 +36,12 @@
     ```
 
     Install [Go](https://go.dev/) first. Follow the [go install](https://go.dev/ref/mod#go-install) documentation if needed.
+
+=== "Codespaces"
+
+    Try `bgpipe` in your browser with zero local setup (`bgpipe` and `jq` come pre-installed):
+
+    [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/bgpfix/bgpipe?quickstart=1)
 
 ## Running bgpipe
 

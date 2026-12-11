@@ -150,6 +150,12 @@ $ bgpipe -- ris-live -- bmp --write collector.example.net:11019
     docker pull ghcr.io/bgpfix/bgpipe:latest
     ```
 
+=== "Homebrew"
+
+    ```bash
+    brew install bgpfix/tap/bgpipe
+    ```
+
 === "Binary"
 
     ```bash
@@ -163,6 +169,12 @@ $ bgpipe -- ris-live -- bmp --write collector.example.net:11019
     ```bash
     go install github.com/bgpfix/bgpipe@latest
     ```
+
+=== "Codespaces"
+
+    Try `bgpipe` in your browser with zero local setup:
+
+    [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/bgpfix/bgpipe?quickstart=1)
 
 A single static binary, no dependencies - see the [Quick Start](quickstart.md) for details and other platforms.
 

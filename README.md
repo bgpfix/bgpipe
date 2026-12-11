@@ -2,6 +2,7 @@
 
 [![Docker Image](https://ghcr-badge.egpl.dev/bgpfix/bgpipe/size?label=docker)](https://github.com/bgpfix/bgpipe/pkgs/container/bgpipe)
 [![GitHub Release](https://img.shields.io/github/v/release/bgpfix/bgpipe)](https://github.com/bgpfix/bgpipe/releases/latest)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/bgpfix/bgpipe?quickstart=1)
 
 An open-source tool that processes BGP messages through a pipeline of composable stages, built on [the bgpfix library](https://github.com/bgpfix/bgpfix).
 
@@ -52,9 +53,16 @@ docker pull ghcr.io/bgpfix/bgpipe:latest
 docker run --rm ghcr.io/bgpfix/bgpipe:latest --help
 ```
 
+**Homebrew** (macOS / Linux):
+```bash
+brew install bgpfix/tap/bgpipe
+```
+
 **Binary**: download from [GitHub Releases](https://github.com/bgpfix/bgpipe/releases/latest).
 
 **Go**: `go install github.com/bgpfix/bgpipe@latest`
+
+**Codespaces**: try `bgpipe` in your browser with zero local setup via [GitHub Codespaces](https://codespaces.new/bgpfix/bgpipe?quickstart=1).
 
 Run `bgpipe -h` or `bgpipe <stage> -h` for built-in help.
 
