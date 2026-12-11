@@ -63,7 +63,7 @@ bgpipe filters whole BGP messages, not individual prefixes (see
 | `-c`, `--collector` | strings | *(all)* | Collector(s), eg. `rrc00,linx,route-views2` |
 | `-P`, `--project` | string | *(both)* | `ris` (RIPE RIS) or `rv` (RouteViews) |
 | `-D`, `--dump-type` | string | `updates` | `updates`, `rib`, or `rib-updates` (both) |
-| `--broker` | string | `https://broker.bgpstream.caida.org/v2` | BGPStream Broker API URL |
+| `--broker` | string | `https://broker.bgpstream.caida.org/v2` | BGPStream Broker API URL (the default public broker is restricted to `*.ris.ripe.net` and `*.routeviews.org` archive URLs; custom brokers allow any `http`/`https` URL) |
 | `--dry-run` | bool | `false` | Print the files to stream, and quit |
 | `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
 | `--skip` | strings | | Skip messages of given type(s) |

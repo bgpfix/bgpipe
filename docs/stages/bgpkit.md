@@ -138,7 +138,7 @@ require all), and keeps all of them.
 | `-c`, `--collector` | strings | *(all)* | Collector(s), eg. `rrc00,linx,route-views2` |
 | `-P`, `--project` | string | *(both)* | `ris` (RIPE RIS) or `rv` (RouteViews) |
 | `-D`, `--dump-type` | string | `updates` | `updates`, `rib`, or `rib-updates` (both) |
-| `--broker` | string | `https://api.bgpkit.com/v3/broker` | BGPKIT Broker API URL, eg. a [self-hosted](https://github.com/bgpkit/bgpkit-broker) instance |
+| `--broker` | string | `https://api.bgpkit.com/v3/broker` | BGPKIT Broker API URL, eg. a [self-hosted](https://github.com/bgpkit/bgpkit-broker) instance (the default public broker is restricted to `*.ris.ripe.net` and `*.routeviews.org` archive URLs; custom brokers allow any `http`/`https` URL) |
 | `--dry-run` | bool | `false` | Print the files to stream, and quit |
 | `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
 | `--skip` | strings | | Skip messages of given type(s) |

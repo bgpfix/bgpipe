@@ -108,7 +108,7 @@ hash of each, so you can validate against the RPKI state of any past moment:
 ```bash
 # an RPKIviews snapshot (.tgz) works as is: only its first .ccr file is downloaded
 bgpipe --rpki https://josephine.sobornost.net/rpkidata/2026/10/25/rpki-20261025T000753Z.tgz \
-  -- read updates.20261025.0000.mrt -- rov -- aspa
+  -- read updates.20261025.0000.mrt -- rov -- aspa --role provider --first-hop=false
 ```
 
 A `.tgz` or `.tar.gz` source (a URL or a local file) is searched for its first

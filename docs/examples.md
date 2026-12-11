@@ -123,7 +123,7 @@ The same works with a [RIB snapshot](mrt.md#table-dumps) instead of an update du
 bgpipe \
   -- speaker --active --asn 65055 \
   -- read --wait ESTABLISHED rib.20260723.0600.bz2 \
-  -- grep 'tag[PEER_AS] == "6939"' \
+  -- grep --if update 'tag[PEER_AS] == "6939"' \
   -- listen :179
 ```
 
@@ -185,7 +185,7 @@ Proxy a connection between two BGP peers, allowing only IPv6 updates from origin
 ```bash
 bgpipe \
   -- connect 1.2.3.4 \
-  -- grep 'ipv6 && as_origin = 12345' \
+  -- grep --if update 'ipv6 && as_origin == 12345' \
   -- connect 85.232.240.179
 ```
 
@@ -320,7 +320,7 @@ bgpipe \
   -- rov --invalid keep \
   -- grep 'tag[rov/status] == INVALID' \
   -- update --add-com 65000:666 \
-  -- write invalid-routes.$TIME.json \
+  -- write 'invalid-routes.$TIME.json' \
   -- websocket --write wss://monitor.example.com/bgp
 ```
 
@@ -328,7 +328,7 @@ bgpipe \
 
 Stages: [connect](stages/connect.md), [websocket](stages/websocket.md)
 
-Mirror a production session to any number of WebSocket clients (dashboards, scripts, `websocat`), read-only and password-protected. Clients that can't keep up are disconnected, so a stuck dashboard can never stall the BGP session.
+Mirror a production session to multiple WebSocket clients (dashboards, scripts, `websocat`), read-only and password-protected. Clients that can't keep up are disconnected, so a stuck dashboard can never stall the BGP session.
 
 ```bash
 bgpipe \

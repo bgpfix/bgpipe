@@ -142,10 +142,11 @@ interfere with detection.
 
 !!! warning "Non-standard file names"
 
-    If name detection fails, bgpipe falls back to sampling the file contents --
-    but that check looks for a BGP message marker, which **table dumps do not
-    contain**. A RIB snapshot under an unrecognised name (or arriving on stdin)
-    must be given `--format mrt` explicitly:
+    If name detection fails, bgpipe falls back to sampling the file contents.
+    That detects BGP4MP dumps and modern `TABLE_DUMP_V2` RIB snapshots, but
+    **not legacy `TABLE_DUMP` (v1) dumps**. A legacy v1 snapshot under an
+    unrecognised name (or arriving on stdin) must be given `--format mrt`
+    explicitly:
 
     ```bash
     bgpipe -- read --format mrt my-snapshot.dat -- write out.json

@@ -5,7 +5,7 @@ Accept an incoming BGP connection over TCP.
 ## Synopsis
 
 ```
-bgpipe [...] -- listen [OPTIONS] [ADDR]
+bgpipe [...] -- listen [OPTIONS] ADDR
 ```
 
 ## Description
@@ -14,8 +14,9 @@ The **listen** stage binds to a local TCP address and waits for a single
 incoming BGP connection. It is both a producer and a consumer: it reads BGP
 messages from the connected client and writes pipeline messages back to it.
 
-The optional *ADDR* argument specifies the listen address as `host:port`,
-`:port`, or `host`. Defaults to `:179` (all interfaces, standard BGP port).
+The *ADDR* argument specifies the listen address as `host:port`,
+`:port`, or `host` (port defaults to `179`; pass `:179` to bind all interfaces
+on the standard BGP port).
 
 Once a client connects, the listener closes and no further connections are
 accepted. By default *any* source address may connect first, so in production

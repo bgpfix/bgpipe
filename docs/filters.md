@@ -173,7 +173,7 @@ Examples:
 ```text
 nh == 192.0.2.1                # exact next-hop match
 nexthop ~ 2001:db8::/64        # next-hop within this IPv6 prefix
-nexthop ~ 0.0.0.0/0            # any next-hop (always matches)
+nexthop ~ 0.0.0.0/0            # any IPv4 next-hop (use bare "nexthop" for IPv4 or IPv6)
 ```
 
 ### AS Path
@@ -392,8 +392,8 @@ Without an operator, tests for a non-zero value.
 Examples:
 
 ```text
-dir == L                       # messages from the left side
-dir != R                       # not from the right side
+dir == L                       # messages flowing left
+dir != R                       # messages not flowing right
 seq > 100                      # sequence number above 100
 time > "2023-01-01"            # after January 1, 2023
 time ~ "^2023-03"              # any time in March 2023

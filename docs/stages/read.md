@@ -101,8 +101,9 @@ Stream a RouteViews RIB snapshot as BGP UPDATEs:
 bgpipe -- read rib.20240301.0000.bz2 -- write rib.json
 ```
 
-Read a RIB snapshot under a non-standard name (content sampling cannot detect
-table dumps, so the format must be given explicitly):
+Read a legacy `TABLE_DUMP` (v1) RIB snapshot under a non-standard name
+(content sampling detects modern `TABLE_DUMP_V2` snapshots, but legacy v1
+dumps need `--format mrt` explicitly):
 
 ```bash
 bgpipe -- read --format mrt my-snapshot.dat -- write rib.json
@@ -113,7 +114,7 @@ Replay an MRT file into a live BGP session after establishment:
 ```bash
 bgpipe \
     -- speaker --active --asn 65001 \
-    -- read --wait ESTABLISHED updates.mrt.zst \
+    -- read --wait ESTABLISHED --type UPDATE updates.mrt.zst \
     -- listen :179
 ```
 

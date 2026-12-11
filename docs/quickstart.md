@@ -78,6 +78,7 @@ Supported stages (run <stage> -h to get its help)
   bgpkit                 stream RIPE RIS and RouteViews archives for a time range, via BGPKIT
   bgpstream              stream RIPE RIS and RouteViews archives for a time range, via BGPStream
   bmp                    collect or export a BMP feed (RFC 7854) over TCP
+  combine                merge announcements with the same attributes into one UPDATE
   connect                connect to a BGP endpoint over TCP
   drop                   drop messages that match a filter
   exec                   handle messages in a background process
@@ -86,6 +87,7 @@ Supported stages (run <stage> -h to get its help)
   limit                  limit prefix lengths and counts
   listen                 let a BGP client connect over TCP
   metrics                count messages matching filters (Prometheus metrics)
+  mrai                   send prefix announcements at most once per time window (MRAI)
   pipe                   process messages through a named pipe
   read                   read messages from file(s), URL(s), or stdin (-)
   ris-live               read BGP updates from RIPE RIS Live
