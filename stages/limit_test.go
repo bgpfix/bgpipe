@@ -104,3 +104,22 @@ func TestLimitCountersEvicted(t *testing.T) {
 		t.Errorf("block slot not released")
 	}
 }
+
+// re-announcing one prefix with many origins must replace the old origin counter instead of growing unboundedly
+func TestLimitOriginReannounceBounded(t *testing.T) {
+	s := newTestLimit()
+	s.limit_session, s.limit_block, s.limit_origin = 1, 1, 1
+	for asn := uint32(65001); asn <= 65100; asn++ {
+		if !s.onMsg(limitUpdate(true, "10.0.0.0/24", asn)) {
+			t.Fatalf("re-announcement with origin %d dropped", asn)
+		}
+	}
+	if n := s.origin.Size(); n != 1 {
+		t.Fatalf("origin counters = %d, want 1", n)
+	}
+	// old victim origin 65001 was released and can announce another prefix once withdrawn
+	s.onMsg(limitUpdate(false, "10.0.0.0/24", 0))
+	if n := s.origin.Size(); n != 0 {
+		t.Fatalf("origin counters after withdraw = %d, want 0", n)
+	}
+}

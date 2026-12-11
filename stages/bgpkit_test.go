@@ -343,6 +343,13 @@ func TestBgpkitRejectsNonHTTPURL(t *testing.T) {
 		srv.Close()
 		require.Error(t, err, "bad URL %q should be rejected", bad)
 	}
+
+	// official public brokers restrict downloads to official RIPE RIS / RouteViews hosts
+	pub := testBgpkit(t, "bgpkit", defaultBgpkitAPI)
+	require.NoError(t, pub.checkBrokerURL("https://data.ris.ripe.net/rrc00/2026.12/updates.gz"))
+	require.NoError(t, pub.checkBrokerURL("http://archive.routeviews.org/bgpdata/2026.12/UPDATES/updates.bz2"))
+	require.Error(t, pub.checkBrokerURL("http://169.254.169.254/latest/meta-data/"))
+	require.Error(t, pub.checkBrokerURL("https://evil.example.com/updates.gz"))
 }
 
 // --no-tags drops both MRT peer tags and COLLECTOR

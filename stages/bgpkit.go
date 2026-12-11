@@ -197,7 +197,7 @@ func (s *Bgpkit) find() error {
 	for i := range files {
 		files[i].Collector = strings.TrimPrefix(files[i].Collector, "route-views.") // NB: as in rv-live
 		f := &files[i]
-		if err := checkBrokerURL(f.URL); err != nil {
+		if err := s.checkBrokerURL(f.URL); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
 		s.paths = append(s.paths, f.URL)
@@ -217,12 +217,26 @@ func (s *Bgpkit) find() error {
 	return nil
 }
 
+const (
+	defaultBgpkitAPI    = "https://api.bgpkit.com/v3/broker"
+	defaultBgpstreamAPI = "https://broker.bgpstream.caida.org/v2"
+)
+
 // checkBrokerURL validates that a broker-returned file URL uses http or https with a host,
 // preventing untrusted brokers from pointing Read at local files or stdin ("-").
-func checkBrokerURL(raw string) error {
+// When using the official public brokers, it also restricts downloads to official
+// RIPE RIS (*.ris.ripe.net) and RouteViews (*.routeviews.org) archive hostnames.
+func (s *Bgpkit) checkBrokerURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("invalid broker file URL %q", raw)
+	}
+	if s.api == defaultBgpkitAPI || s.api == defaultBgpstreamAPI {
+		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+		if host != "ris.ripe.net" && !strings.HasSuffix(host, ".ris.ripe.net") &&
+			host != "routeviews.org" && !strings.HasSuffix(host, ".routeviews.org") {
+			return fmt.Errorf("disallowed archive host %q in broker URL %q", u.Hostname(), raw)
+		}
 	}
 	return nil
 }

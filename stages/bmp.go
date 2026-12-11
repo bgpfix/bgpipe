@@ -3,6 +3,7 @@ package stages
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -268,15 +269,22 @@ func (s *Bmp) isStopped() bool {
 // serve handles one BMP connection, until it ends; st is its station, if registered already
 func (s *Bmp) serve(conn net.Conn, st *station) error {
 	defer conn.Close()
-	s.Info().Msgf("connected %s -> %s", conn.LocalAddr(), conn.RemoteAddr())
-
 	if st == nil {
+		if tc, ok := conn.(*tls.Conn); ok {
+			ctx, cancel := context.WithTimeout(s.Ctx, 10*time.Second)
+			err := tc.HandshakeContext(ctx)
+			cancel()
+			if err != nil {
+				return err
+			}
+		}
 		var ok bool
 		if st, ok = s.add(conn); !ok {
 			return nil // stopped
 		}
 	}
 	defer s.drop(conn)
+	s.Info().Msgf("connected %s -> %s", conn.LocalAddr(), conn.RemoteAddr())
 
 	// collect: every connection has its own parser state
 	if !s.write {
@@ -309,10 +317,12 @@ func (s *Bmp) serve(conn net.Conn, st *station) error {
 	s.mu.Lock()
 	bw.Write(st.w.Start(nil)) // NB: empty if onMsg queued it already
 	s.mu.Unlock()
+	conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	if err := bw.Flush(); err != nil {
 		return err
 	}
 	for buf := range st.ch {
+		conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 		_, err := bw.Write(buf)
 		if err == nil && len(st.ch) == 0 {
 			err = bw.Flush()
@@ -494,9 +504,10 @@ func (s *Bmp) onBmp(bm *bmp.Bmp, router, ip string) {
 		s.Event("peer-down", router, bm.Peer.Address.String(), bm.Peer.AS)
 	case bmp.MSG_STATISTICS_REPORT:
 		// NB: labels from the connection, not the router-supplied sysName
-		name := fmt.Sprintf(`%sstats{router=%q,peer=%q,type="%%d"`, s.MetricPrefix(), ip, bm.Peer.Address.String())
+		peer := bm.Peer.Address.String()
+		prefix := s.MetricPrefix()
 		bm.Stats(func(typ uint16, as afi.AS, val uint64) {
-			n := fmt.Sprintf(name, typ)
+			n := fmt.Sprintf(`%sstats{router=%q,peer=%q,type="%d"`, prefix, ip, peer, typ)
 			if as != 0 {
 				n += fmt.Sprintf(`,af="%s/%s"`, as.Afi(), as.Safi())
 			}

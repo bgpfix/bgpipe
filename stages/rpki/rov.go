@@ -153,6 +153,9 @@ func (s *Rov) validateMsg(m *msg.Msg) bool {
 	u.Reach = slices.DeleteFunc(u.Reach, check)
 	if mpp := u.ReachMP().Prefixes(); mpp != nil && mpp.Len() > 0 {
 		mpp.Prefixes = slices.DeleteFunc(mpp.Prefixes, check)
+		if do_delete && mpp.Len() == 0 {
+			u.Attrs.Drop(attrs.ATTR_MP_REACH)
+		}
 	}
 
 	// act on ROV results

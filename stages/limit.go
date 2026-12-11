@@ -239,6 +239,18 @@ func (s *Limit) checkReach(u *msg.Update) (before, after int) {
 
 		// check AS origin limit
 		if s.limit_origin > 0 && slices.Index(pp.origins, origin) < 0 {
+			var evict uint32
+			// decrement evicted old origin AFTER po is unlocked to avoid lock-order deadlocks
+			defer func() {
+				if evict != 0 {
+					if old, ok := s.origin.Load(evict); ok && old != nil {
+						old.Lock()
+						old.counter--
+						unlockCounter(s.origin, evict, old)
+					}
+				}
+			}()
+
 			po := lockCounter(s.origin, origin)
 			defer unlockCounter(s.origin, origin, po)
 
@@ -248,10 +260,20 @@ func (s *Limit) checkReach(u *msg.Update) (before, after int) {
 				return true
 			}
 
-			// add to origin iff other checks ok
+			// add to origin iff other checks ok (replace oldest when at per-prefix cap)
+			maxOrigins := 1
+			if s.IsBidir {
+				maxOrigins = 2
+			}
 			defer func() {
 				if !drop {
-					pp.origins = append(pp.origins, origin)
+					if len(pp.origins) >= maxOrigins {
+						evict = pp.origins[0]
+						copy(pp.origins, pp.origins[1:])
+						pp.origins[len(pp.origins)-1] = origin
+					} else {
+						pp.origins = append(pp.origins, origin)
+					}
 					po.counter++
 				}
 			}()

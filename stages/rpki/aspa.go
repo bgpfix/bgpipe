@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/VictoriaMetrics/metrics"
 	"github.com/bgpfix/bgpfix/caps"
@@ -32,8 +32,8 @@ type Aspa struct {
 	peer_tag  string // --peer-tag flag value
 	first_hop bool   // run the first-hop check (path[0] == neighbor AS)?
 
-	// resolved peer state, set once per direction on first UPDATE
-	peer [2]aspaPeer
+	// resolved peer state per direction (refreshed on EVENT_OPEN)
+	peer [2]atomic.Pointer[aspaPeer]
 
 	cnt_msg   *metrics.Counter
 	cnt_valid *metrics.Counter
@@ -43,11 +43,11 @@ type Aspa struct {
 
 // aspaPeer holds per-direction peer info resolved from --role and the OPEN message
 type aspaPeer struct {
-	once sync.Once
-	ok   bool   // role resolved successfully?
-	down bool   // peer is our provider (downstream path)?
-	rs   bool   // peer is a route server?
-	asn  uint32 // peer ASN from its OPEN (0 = unknown, first-hop check disabled)
+	open *msg.Open // OPEN snapshot this state was resolved from (nil if none yet)
+	ok   bool      // role resolved successfully?
+	down bool      // peer is our provider (downstream path)?
+	rs   bool      // peer is a route server?
+	asn  uint32    // peer ASN from its OPEN (0 = unknown, first-hop check disabled)
 }
 
 func NewAspa(parent *core.StageBase) core.Stage {
@@ -119,8 +119,9 @@ func (s *Aspa) Attach() error {
 	s.cnt_unk = metrics.GetOrCreateCounter(prefix + "unknown_total")
 	s.cnt_inv = metrics.GetOrCreateCounter(prefix + "invalid_total")
 
-	// subscribe to UPDATE messages in given direction
+	// subscribe to UPDATE messages and OPEN events in given direction
 	s.P.OnMsg(s.validateMsg, s.Dir, msg.UPDATE)
+	s.P.OnEvent(s.onOpen, pipe.EVENT_OPEN).Dir = s.Dir
 
 	return nil
 }
@@ -172,46 +173,62 @@ func peerRole(p *pipe.Pipe, d meta.Dir) (byte, bool) {
 	return c.Role, true
 }
 
-// resolvePeer resolves the peer state for direction d, once.
-//
-// NB: BGP guarantees OPEN is exchanged before any UPDATE, so both the role
-// and the peer ASN are stable by the time the first UPDATE arrives. If --role
-// is auto and the peer didn't send the BGP Role capability, ASPA validation
-// is permanently skipped for this direction.
+// onOpen resolves peer role and ASN on the first OPEN event, so a premature
+// UPDATE sent before OPEN cannot latch an empty/unknown peer state, while a
+// subsequent OPEN cannot downgrade an already-resolved session.
+func (s *Aspa) onOpen(ev *pipe.Event) bool {
+	slot := &s.peer[ev.Dir&1]
+	if p := slot.Load(); p == nil || p.open == nil {
+		slot.Store(s.resolveFor(ev.Dir))
+	}
+	return true
+}
+
+// resolveFor computes the peer role and ASN for direction d from --role and OPEN.
+func (s *Aspa) resolveFor(d meta.Dir) *aspaPeer {
+	p := &aspaPeer{open: s.P.LineFor(d).Open.Load()}
+	role := s.role
+	if s.role_auto {
+		var ok bool
+		role, ok = peerRole(s.P, d)
+		if !ok {
+			s.Warn().Stringer("dir", d).Msg("ASPA: peer did not send the BGP Role capability, skipping (use --role to override)")
+			return p
+		}
+		s.Info().Int("role", int(role)).Stringer("dir", d).Msg("ASPA: peer role detected")
+	} else {
+		s.Info().Int("role", int(role)).Stringer("dir", d).Msg("ASPA: peer role set via --role")
+	}
+
+	p.ok = true
+
+	// NB: per draft-ietf-sidrops-aspa-verification-24 section 5.5, the downstream
+	// procedure applies only when the route is received from a Provider;
+	// RS-client receiving from RS uses upstream per section 5.4.
+	p.down = role == caps.ROLE_PROVIDER
+	p.rs = role == caps.ROLE_RS
+
+	// NB: with --peer-tag, the peer ASN comes per-message from tags instead
+	if s.peer_tag == "" {
+		p.asn = peerASN(s.P, d)
+		if !p.rs && p.asn == 0 {
+			s.Warn().Stringer("dir", d).Msg("ASPA: peer ASN unknown, first-hop check disabled")
+		}
+	}
+	return p
+}
+
+// resolvePeer returns the peer role and ASN for direction d, resolving lazily
+// if no OPEN event has been seen yet (eg. offline/collector feeds).
 // NB: in -LR mode only --role auto is allowed (checked in Attach), as a
 // single role cannot describe two different peers.
 func (s *Aspa) resolvePeer(d meta.Dir) *aspaPeer {
-	p := &s.peer[d&1] // direction index: 0=R, 1=L
-	p.once.Do(func() {
-		role := s.role
-		if s.role_auto {
-			var ok bool
-			role, ok = peerRole(s.P, d)
-			if !ok {
-				s.Warn().Stringer("dir", d).Msg("ASPA: peer did not send the BGP Role capability, skipping (use --role to override)")
-				return
-			}
-			s.Info().Int("role", int(role)).Stringer("dir", d).Msg("ASPA: peer role detected")
-		} else {
-			s.Info().Int("role", int(role)).Stringer("dir", d).Msg("ASPA: peer role set via --role")
-		}
-
-		p.ok = true
-
-		// NB: per draft-ietf-sidrops-aspa-verification-24 section 5.5, the downstream
-		// procedure applies only when the route is received from a Provider;
-		// RS-client receiving from RS uses upstream per section 5.4.
-		p.down = role == caps.ROLE_PROVIDER
-		p.rs = role == caps.ROLE_RS
-
-		// NB: with --peer-tag, the peer ASN comes per-message from tags instead
-		if s.peer_tag == "" {
-			p.asn = peerASN(s.P, d)
-			if !p.rs && p.asn == 0 {
-				s.Warn().Stringer("dir", d).Msg("ASPA: peer ASN unknown, first-hop check disabled")
-			}
-		}
-	})
+	slot := &s.peer[d&1] // direction index: 0=R, 1=L
+	if p := slot.Load(); p != nil && (p.open != nil || s.P.LineFor(d).Open.Load() == nil) {
+		return p
+	}
+	p := s.resolveFor(d)
+	slot.Store(p)
 	return p
 }
 
