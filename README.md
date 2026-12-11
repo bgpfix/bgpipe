@@ -16,6 +16,7 @@ bgpipe sits between routers as a transparent proxy, auditing, filtering, and tra
 - Route policy on the wire - prepend, strip private ASNs, scrub communities, set MED / LOCAL_PREF
 - Bidirectional BGP to JSON translation including Flowspec - pipe through jq, Python, anything
 - MRT file processing and conversion at scale, incl. RIB snapshots (table dumps)
+- Historical BGP archives (1999-present) - built-in `bgpstream` and `bgpkit` stages (BGPStream & BGPKIT broker compatible) stream RIPE RIS & RouteViews dumps with no local copies
 - Scriptable pipeline - chain stages or pipe through external programs, keep it in a config file
 - ExaBGP compatible - run ExaBGP scripts (incl. its healthcheck) unchanged, write routes and Flowspec rules as ExaBGP commands
 - Live BGP monitoring from RIPE RIS Live or RouteViews with real-time filters
@@ -23,7 +24,7 @@ bgpipe sits between routers as a transparent proxy, auditing, filtering, and tra
 - Secure transport - add TCP-MD5 to sessions, proxy over encrypted WebSockets
 
 **Fast and hardened:**
-- ~1M BGP messages/s from MRT to JSON on one box; UPDATE parsing takes ~175 ns with zero allocations ([bgpfix](https://github.com/bgpfix/bgpfix) v0.23)
+- ~1M BGP messages/s from MRT to JSON on one box; UPDATE parsing takes ~175 ns with zero allocations ([bgpfix](https://github.com/bgpfix/bgpfix))
 - all parsers are fuzzed, and malformed input from a peer or a public feed can't crash the process
 - safe defaults: `listen --peer` allow-lists, authenticated WebSocket servers, slow clients can't stall a session, RPKI data over HTTPS
 
@@ -37,11 +38,10 @@ bgpipe --stdout \
   -- listen --peer 198.51.100.7 :179 \
   -- connect --wait listen 192.0.2.1
 
-# Stream MRT file, filter by matching IP prefix, and store as JSON file
-bgpipe \
-  -- read https://data.ris.ripe.net/rrc01/2025.11/updates.20251107.2300.gz \
-  -- grep 'prefix ~ 198.41.0.4' \
-  -- write output.json
+# Historical BGP (BGPStream / BGPKIT compatible): find announcements for a prefix in the last hour
+bgpipe --stdout \
+  -- bgpstream -c rrc00,linx -d 1h \
+  -- grep 'prefix <= 1.1.1.0/24'
 ```
 
 ## Installation

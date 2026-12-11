@@ -14,12 +14,11 @@ bgpipe [...] -- bgpkit [OPTIONS]
 and [RouteViews](https://www.routeviews.org/) run about 80 public BGP route
 collectors, which peer with networks around the world and archive everything
 they hear as [MRT files](../mrt.md), going back to 1999 (RIS) and 2001 (RouteViews).
-The **bgpkit** stage finds the files for a given time range with the free
-[BGPKIT Broker](https://github.com/bgpkit/bgpkit-broker), a public index of
-both archives run by the open-source [BGPKIT](https://bgpkit.com) project,
-then streams them one after another into the pipeline, straight from the
-archives (no local copies). The broker indexes new files within minutes, so the
-stage also works for the recent past. If you know
+The **bgpkit** stage queries the
+[BGPKIT Broker](https://github.com/bgpkit/bgpkit-broker) index for the files
+covering a time range, then streams them one after another into the pipeline,
+straight from the archives (no local copies). New files are indexed within
+minutes, so the stage also works for the recent past. If you know
 [BGPStream](https://bgpstream.caida.org/), the idea is the same as `bgpreader`
 with a time window: bgpkit selects the files, and the rest of the pipeline
 filters and processes the messages. The [bgpstream](bgpstream.md) stage does

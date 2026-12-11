@@ -1,5 +1,5 @@
 ---
-description: "bgpipe is an open-source BGP reverse proxy and pipeline processor - filter, transform, and monitor live BGP sessions with RPKI validation, JSON translation, MRT processing, and many composable stages."
+description: "bgpipe is an open-source BGP reverse proxy and pipeline processor - filter, transform, and monitor live BGP sessions and historical RIPE RIS / RouteViews archives (BGPStream & BGPKIT compatible) with RPKI validation, JSON translation, and composable stages."
 ---
 
 # bgpipe: BGP pipeline processor
@@ -8,7 +8,7 @@ description: "bgpipe is an open-source BGP reverse proxy and pipeline processor 
 through a pipeline of composable stages - [*bridging the gaps*](https://www.youtube.com/watch?v=Y-YCYXGF_UY) between monitoring and control.
 
 Usually, bgpipe sits between routers as a transparent proxy, auditing, filtering, and transforming BGP sessions on the fly.
-The same pipeline works on MRT archives, BMP feeds from your routers, and live streams from RIPE RIS and RouteViews.
+The same pipeline works on BMP feeds from your routers, live streams from RIPE RIS and RouteViews, and **25+ years of historical BGP archives** (1999-present) with built-in [BGPStream](stages/bgpstream.md) and [BGPKIT](stages/bgpkit.md) broker compatibility - no local downloads, drop-in migration from `bgpreader` and `monocle`.
 Built on the [bgpfix](https://bgpfix.org/) library, written in [Go](https://go.dev/), and distributed under the MIT license.
 Started in 2023 as part of a [research project](https://dl.acm.org/doi/10.1145/3634737.3657000) at the [Polish Academy of Sciences](https://www.iitis.pl/en).
 
@@ -21,8 +21,8 @@ Started in 2023 as part of a [research project](https://dl.acm.org/doi/10.1145/3
     <a href="stages/stdin/">stdin</a>
     <a href="stages/ris-live/">ris-live</a>
     <a href="stages/rv-live/">rv-live</a>
-    <a href="stages/bgpkit/">bgpkit</a>
     <a href="stages/bgpstream/">bgpstream</a>
+    <a href="stages/bgpkit/">bgpkit</a>
     <a href="stages/bmp/">bmp</a>
   </div>
   <div class="flow-arrow"></div>
@@ -124,12 +124,12 @@ Sample output:
 More one-liners:
 
 ```bash
-# convert an MRT archive to JSON, straight from RIPE RIS (or RouteViews) URL
-$ bgpipe read https://data.ris.ripe.net/rrc01/latest-update.gz | head
+# historical BGP: stream the last hour from RIPE RIS & RouteViews (BGPStream / BGPKIT compatible)
+$ bgpipe -o -- bgpstream -c rrc00,linx -d 1h -- grep 'prefix <= 1.1.1.0/24'
 
-# stream a full RIB snapshot as BGP updates, keeping one peer's view
-$ bgpipe -o -- read https://data.ris.ripe.net/rrc01/latest-bview.gz \
-    -- grep 'tag[PEER_AS] == "8218"'
+# grab a peer's full RIB snapshot at 08:00 + 2h of updates into a compressed MRT file (or use bgpkit)
+$ bgpipe -- bgpstream -c rrc00 -D rib-updates -t '2026-11-20 08:00' -d 2h \
+    -- grep 'tag[PEER_AS] == 6939' -- write he.mrt.gz
 
 # proxy a BGP session, dump messages to stdout, withdraw RPKI-invalid prefixes
 $ bgpipe -o -- listen --peer 198.51.100.7 :179 -- rov -- connect --wait listen 192.0.2.1
@@ -178,9 +178,9 @@ A single static binary, no dependencies - see the [Quick Start](quickstart.md) f
 
     Bidirectional BGP <-> JSON including Flowspec - pipe through jq, Python, anything
 
--   :material-database:{ .lg } **MRT Processing**
+-   :material-database:{ .lg } **Historical & MRT Archives**
 
-    Read, convert, and filter compressed MRT archives at scale - update dumps and full RIB snapshots alike
+    Stream 25+ years of RIPE RIS & RouteViews history (`bgpstream`, `bgpkit`) with zero downloads, or process local MRT updates and RIB dumps at ~1M msg/s - drop-in replacement for `bgpreader` and `monocle`
 
 -   :material-console:{ .lg } **Scriptable Pipeline**
 
@@ -214,10 +214,11 @@ A single static binary, no dependencies - see the [Quick Start](quickstart.md) f
 - **RPKI** - origin validation ([rov](stages/rov.md), RFC 6811) and route leak detection ([aspa](stages/aspa.md), IETF draft-29) - before router vendors ship it
 - **Route policy** - prefix and rate [limits](stages/limit.md); AS_PATH, community, MED, LOCAL_PREF and ORIGIN rewrites with [update](stages/update.md)
 - **Every format** - [JSON](json-format.md) (incl. [Flowspec](flowspec.md)), [MRT](mrt.md) updates and RIB dumps, BMP, OpenBMP, [ExaBGP](exabgp.md) commands, and raw BGP; gzip/bzip2/zstd; files, URLs, and pipes
+- **Historical BGP archives** - built-in [bgpstream](stages/bgpstream.md) and [bgpkit](stages/bgpkit.md) stages (BGPStream & BGPKIT broker compatible): stream update and RIB dumps since 1999 with exact time slicing directly into filters, RPKI, JSON, or live BGP sessions
 - **BMP** - a [station and exporter](stages/bmp.md) over TCP or TLS: ADD-PATH per address family, RIB views, Peer Up/Down events, and statistics as metrics
 - **Glue** - a concise [filter language](filters.md), message [tags](stages/tag.md), external programs, WebSockets, TCP-MD5, and [config files](quickstart.md#config-files)
 - **Observable** - live dashboard, Prometheus metrics, health checks, and pprof over the [HTTP API](http-api.md)
-- **22 stages** - composable building blocks, each doing one thing well ([full list](stages/index.md))
+- **26 stages** - composable building blocks, each doing one thing well ([full list](stages/index.md))
 
 ## Project
 
