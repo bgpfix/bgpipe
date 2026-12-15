@@ -138,7 +138,8 @@ require all), and keeps all of them.
 | `-c`, `--collector` | strings | *(all)* | Collector(s), eg. `rrc00,linx,route-views2` |
 | `-P`, `--project` | string | *(both)* | `ris` (RIPE RIS) or `rv` (RouteViews) |
 | `-D`, `--dump-type` | string | `updates` | `updates`, `rib`, or `rib-updates` (both) |
-| `--broker` | string | `https://api.bgpkit.com/v3/broker` | BGPKIT Broker API URL, eg. a [self-hosted](https://github.com/bgpkit/bgpkit-broker) instance (the default public broker is restricted to `*.ris.ripe.net` and `*.routeviews.org` archive URLs; custom brokers allow any `http`/`https` URL) |
+| `--broker` | string | `https://api.bgpkit.com/v3/broker` | BGPKIT Broker API URL, eg. a [self-hosted](https://github.com/bgpkit/bgpkit-broker) instance (the default public broker is restricted to `*.ris.ripe.net` and `*.routeviews.org` archive URLs; custom brokers allow any `https` URL, or `http` with `--allow-http`) |
+| `--allow-http` | bool | `false` | Allow plain HTTP. By default, all `http` URLs (the broker, archive files) are upgraded to `https`, and redirects to `http` are refused; the upgrade never falls back to `http` |
 | `--dry-run` | bool | `false` | Print the files to stream, and quit |
 | `--type` | strings | `UPDATE` | Read only messages of given type(s), or `all` |
 | `--skip` | strings | | Skip messages of given type(s) |
@@ -156,10 +157,10 @@ bgpipe -- bgpkit -c rrc00,linx -D rib-updates -t '2026-12-06 07:50' -d 20m --dry
 ```
 
 ```
-2026-12-06T07:45:00Z updates linx            6.5MB http://archive.routeviews.org/route-views.linx/bgpdata/2026.12/UPDATES/updates.20261206.0745.bz2
+2026-12-06T07:45:00Z updates linx            6.5MB https://archive.routeviews.org/route-views.linx/bgpdata/2026.12/UPDATES/updates.20261206.0745.bz2
 2026-12-06T07:50:00Z updates rrc00           4.2MB https://data.ris.ripe.net/rrc00/2026.12/updates.20261206.0750.gz
 2026-12-06T07:55:00Z updates rrc00           4.2MB https://data.ris.ripe.net/rrc00/2026.12/updates.20261206.0755.gz
-2026-12-06T08:00:00Z rib     linx          188.7MB http://archive.routeviews.org/route-views.linx/bgpdata/2026.12/RIBS/rib.20261206.0800.bz2
+2026-12-06T08:00:00Z rib     linx          188.7MB https://archive.routeviews.org/route-views.linx/bgpdata/2026.12/RIBS/rib.20261206.0800.bz2
 2026-12-06T08:00:00Z rib     rrc00         448.8MB https://data.ris.ripe.net/rrc00/2026.12/bview.20261206.0800.gz
 ...
 ```

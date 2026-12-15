@@ -203,6 +203,7 @@ func TestBrokerFiles(t *testing.T) {
 func testBgpkit(t *testing.T, cmd, api string) *Bgpkit {
 	s := core.NewBgpipe("test", Repo).NewStage(cmd).Stage.(*Bgpkit)
 	s.api = api
+	s.allowHTTP = true // NB: test servers are plain HTTP; see TestBgpkitHTTPS
 	s.start, s.end = time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 	return s
 }
@@ -244,7 +245,7 @@ func TestBgpkitBrokenRib(t *testing.T) {
 	defer srv.Close()
 
 	out := filepath.Join(t.TempDir(), "out.json")
-	runBgpipe(t, "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-D", "rib", "-t", "2025-10-27", "-d", "1d", "--", "write", out)
+	runBgpipe(t, "--", "bgpkit", "--allow-http", "--broker", srv.URL+"/v3/broker", "-D", "rib", "-t", "2025-10-27", "-d", "1d", "--", "write", out)
 	buf, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +286,7 @@ func TestBgpkitTypes(t *testing.T) {
 	} {
 		out := filepath.Join(dir, "out.json")
 		os.Remove(out)
-		args := append([]string{"--", "bgpkit", "--broker", srv.URL + "/v3/broker", "-t", "2025-10-27", "-d", "1d"}, tc.args...)
+		args := append([]string{"--", "bgpkit", "--allow-http", "--broker", srv.URL + "/v3/broker", "-t", "2025-10-27", "-d", "1d"}, tc.args...)
 		runBgpipe(t, append(args, "--", "write", "--format", "json", out)...)
 		buf, _ := os.ReadFile(out)
 		if n := strings.Count(string(buf), "KEEPALIVE"); n != tc.want {
@@ -314,7 +315,7 @@ func TestBgpkitDryRun(t *testing.T) {
 	require.NoError(t, err)
 	stdout := os.Stdout
 	os.Stdout = out
-	err = tryBgpipe("--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--dry-run", "--", "write", filepath.Join(t.TempDir(), "x.json"))
+	err = tryBgpipe("--", "bgpkit", "--allow-http", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--dry-run", "--", "write", filepath.Join(t.TempDir(), "x.json"))
 	os.Stdout = stdout
 	require.NoError(t, err)
 	require.False(t, fetched)
@@ -327,7 +328,7 @@ func TestBgpkitDryRun(t *testing.T) {
 	// --explain wins, with no broker query
 	searched = false
 	os.Stdout = out
-	err = tryBgpipe("-n", "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-d", "1d", "--dry-run")
+	err = tryBgpipe("-n", "--", "bgpkit", "--allow-http", "--broker", srv.URL+"/v3/broker", "-d", "1d", "--dry-run")
 	os.Stdout = stdout
 	require.NoError(t, err)
 	require.False(t, searched)
@@ -346,7 +347,10 @@ func TestBgpkitRejectsNonHTTPURL(t *testing.T) {
 
 	// official public brokers restrict downloads to official RIPE RIS / RouteViews hosts
 	pub := testBgpkit(t, "bgpkit", defaultBgpkitAPI)
+	pub.allowHTTP = false
 	require.NoError(t, pub.checkBrokerURL("https://data.ris.ripe.net/rrc00/2026.12/updates.gz"))
+	require.Error(t, pub.checkBrokerURL("http://archive.routeviews.org/bgpdata/2026.12/UPDATES/updates.bz2"))
+	pub.allowHTTP = true
 	require.NoError(t, pub.checkBrokerURL("http://archive.routeviews.org/bgpdata/2026.12/UPDATES/updates.bz2"))
 	require.Error(t, pub.checkBrokerURL("http://169.254.169.254/latest/meta-data/"))
 	require.Error(t, pub.checkBrokerURL("https://evil.example.com/updates.gz"))
@@ -371,10 +375,62 @@ func TestBgpkitNoTags(t *testing.T) {
 	defer srv.Close()
 
 	out := filepath.Join(t.TempDir(), "out.json")
-	runBgpipe(t, "--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--type", "all", "--no-tags", "--", "write", out)
+	runBgpipe(t, "--", "bgpkit", "--allow-http", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--type", "all", "--no-tags", "--", "write", out)
 	buf, err := os.ReadFile(out)
 	require.NoError(t, err)
 	line := strings.TrimSpace(string(buf))
 	require.Contains(t, line, "KEEPALIVE")
 	require.True(t, strings.HasSuffix(line, ",{}]"), "got %s", line)
+}
+
+// plain http is upgraded to https, unless --allow-http
+func TestBgpkitHTTPS(t *testing.T) {
+	s := testBgpkit(t, "bgpkit", "")
+	s.allowHTTP = false
+	for in, want := range map[string]string{
+		"http://archive.routeviews.org/a/b.bz2": "https://archive.routeviews.org/a/b.bz2",
+		"HTTP://data.ris.ripe.net:80/a.gz?x=1":  "https://data.ris.ripe.net/a.gz?x=1",
+		"http://[2001:db8::1]:80/a.gz":          "https://[2001:db8::1]/a.gz",
+		"http://broker.local:8080/v3/broker":    "https://broker.local:8080/v3/broker",
+		"https://data.ris.ripe.net/a.gz":        "https://data.ris.ripe.net/a.gz",
+		"/etc/passwd":                           "/etc/passwd", // NB: not touched, but rejected by checkBrokerURL
+		"-":                                     "-",
+	} {
+		require.Equal(t, want, s.upgrade(in), in)
+	}
+
+	// no plain http without the flag, in particular on a redirect
+	require.NoError(t, s.checkBrokerURL("https://example.com/a.gz"))
+	require.Error(t, s.checkBrokerURL("http://example.com/a.gz"))
+	s.allowHTTP = true
+	require.Equal(t, "http://archive.routeviews.org/a.bz2", s.upgrade("http://archive.routeviews.org/a.bz2"))
+	require.NoError(t, s.checkBrokerURL("http://example.com/a.gz"))
+
+	// file URLs from the broker are upgraded: the plain http test server is not reached over https
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"total":1,"data":[{"ts_start":"2026-12-06T00:00:00","ts_end":"2026-12-06T00:05:00","collector_id":"rrc00","data_type":"updates","url":"http://archive.routeviews.org/x/updates.gz"}]}`)
+	}))
+	defer srv.Close()
+	s = testBgpkit(t, "bgpkit", srv.URL+"/v3/broker")
+	require.NoError(t, s.find())
+	require.Equal(t, "http://archive.routeviews.org/x/updates.gz", s.paths[0]) // --allow-http
+
+	s = testBgpkit(t, "bgpkit", srv.URL+"/v3/broker")
+	s.allowHTTP = false
+	require.NoError(t, s.find())
+	require.Equal(t, "https://archive.routeviews.org/x/updates.gz", s.paths[0])
+}
+
+// an http --broker is upgraded to https, and never silently falls back to plain http
+func TestBgpkitBrokerUpgrade(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		fmt.Fprint(w, `{"total":0,"data":[]}`)
+	}))
+	defer srv.Close()
+
+	err := tryBgpipe("--", "bgpkit", "--broker", srv.URL+"/v3/broker", "-t", "2025-10-27", "-d", "1d", "--dry-run")
+	require.Error(t, err) // NB: the plain http test server can not talk https
+	require.Equal(t, 0, hits)
 }
