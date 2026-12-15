@@ -25,6 +25,7 @@ type Bgpkit struct {
 	search func() ([]brokerFile, error) // queries the broker API at s.api
 
 	api        string       // broker API URL
+	allowHTTP  bool         // keep plain http URLs as they are, instead of upgrading to https
 	start      time.Time    // time range start
 	end        time.Time    // time range end, excluded
 	collectors []string     // broker collector ids, or all
@@ -70,6 +71,7 @@ func NewBgpkit(parent *core.StageBase) core.Stage {
 	f.StringP("project", "P", "", "ris (RIPE RIS) or rv (RouteViews) (default: both)")
 	f.StringP("dump-type", "D", "updates", "updates (changes), rib (table snapshots), or rib-updates (both)")
 	f.String("broker", api, s.name+" API URL")
+	f.Bool("allow-http", false, "allow plain HTTP, instead of upgrading all http URLs to https")
 	f.Bool("dry-run", false, "print the files to stream, and quit")
 
 	// NB: all archive files are compressed MRT, named after their compression
@@ -118,9 +120,14 @@ func (s *Bgpkit) Attach() error {
 		return fmt.Errorf("--dump-type: invalid value '%s', must be updates, rib, or rib-updates", s.dumpType)
 	}
 
+	s.allowHTTP = k.Bool("allow-http")
 	s.api = strings.TrimSuffix(k.String("broker"), "/")
 	if _, err := url.Parse(s.api); err != nil {
 		return fmt.Errorf("--broker: %w", err)
+	}
+	s.api = s.upgrade(s.api)
+	if s.allowHTTP && strings.HasPrefix(s.api, "http://") {
+		s.Warn().Str("broker", s.api).Msg("--allow-http: talking to the broker over plain HTTP")
 	}
 
 	k.Set("format", "mrt")
@@ -193,19 +200,26 @@ func (s *Bgpkit) find() error {
 	})
 
 	var size int64
-	var ribs int
+	var ribs, plain int
 	s.files, s.paths = files, nil
 	for i := range files {
 		files[i].Collector = strings.TrimPrefix(files[i].Collector, "route-views.") // NB: as in rv-live
 		f := &files[i]
+		f.URL = s.upgrade(f.URL)
 		if err := s.checkBrokerURL(f.URL); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
+		}
+		if strings.HasPrefix(f.URL, "http://") {
+			plain++ // NB: only possible with --allow-http
 		}
 		s.paths = append(s.paths, f.URL)
 		size += f.Size
 		if f.Rib {
 			ribs++
 		}
+	}
+	if plain > 0 {
+		s.Warn().Int("files", plain).Msg("--allow-http: downloading archive files over plain HTTP")
 	}
 	ev := s.Info().Int("files", len(files)).Int("ribs", ribs)
 	if size > 0 {
@@ -223,13 +237,37 @@ const (
 	defaultBgpstreamAPI = "https://broker.bgpstream.caida.org/v2"
 )
 
-// checkBrokerURL validates that a broker-returned file URL uses http or https with a host,
+// upgrade rewrites a plain http URL to https, unless --allow-http; other URLs are returned as they are.
+// NB: the default port 80 is dropped, any other explicit port is kept as it is.
+func (s *Bgpkit) upgrade(raw string) string {
+	if s.allowHTTP {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "http") || u.Host == "" {
+		return raw
+	}
+	u.Scheme = "https"
+	if u.Port() == "80" {
+		u.Host = u.Hostname()
+		if strings.Contains(u.Host, ":") {
+			u.Host = "[" + u.Host + "]" // NB: IPv6 literal
+		}
+	}
+	return u.String()
+}
+
+// checkBrokerURL validates that a broker-returned file URL uses https (or http with --allow-http) with a host,
 // preventing untrusted brokers from pointing Read at local files or stdin ("-").
 // When using the official public brokers, it also restricts downloads to official
 // RIPE RIS (*.ris.ripe.net) and RouteViews (*.routeviews.org) archive hostnames.
+// NB: it is also used for redirects, which can not be upgraded: a redirect to plain HTTP is refused.
 func (s *Bgpkit) checkBrokerURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || !s.allowHTTP)) || u.Host == "" {
+		if err == nil && u.Scheme == "http" && u.Host != "" {
+			return fmt.Errorf("plain HTTP URL %q refused, see --allow-http", raw)
+		}
 		return fmt.Errorf("invalid broker file URL %q", raw)
 	}
 	if s.api == defaultBgpkitAPI || s.api == defaultBgpstreamAPI {
